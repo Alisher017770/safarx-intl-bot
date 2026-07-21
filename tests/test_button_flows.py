@@ -46,6 +46,9 @@ class FakeState:
     async def set_state(self, state):
         self.state = state
 
+    async def get_state(self):
+        return self.state.state if hasattr(self.state, "state") else self.state
+
 
 def keyboard_texts(markup):
     return [button.text for row in markup.keyboard for button in row]
@@ -174,6 +177,38 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
                     or any(callback_data.startswith(prefix) for prefix in prefixes),
                     callback_data,
                 )
+
+    def test_subscription_keyboard_preserves_deep_link(self):
+        callbacks = inline_callback_data(subscribe_keyboard("@SafarX_Intl", "trip_42"))
+        self.assertIn("check_sub:trip_42", callbacks)
+
+    def test_input_validation_helpers(self):
+        self.assertEqual("+998901234567", main.normalize_phone("+998 90 123-45-67"))
+        self.assertIsNone(main.normalize_phone("123"))
+        self.assertEqual("08:30", main.normalize_time_choice("08:30"))
+        self.assertIsNone(main.normalize_time_choice("29:75"))
+        self.assertEqual("Андижон", main.valid_text("Андижон", 2, 30))
+        self.assertIsNone(main.valid_text("A", 2, 30))
+
+    async def test_back_button_returns_only_one_step(self):
+        state = FakeState({"lang": "uz"})
+        state.state = main.PassengerOrder.max_price
+        message = SimpleNamespace(
+            text=main.BACK_BUTTON,
+            from_user=SimpleNamespace(id=1),
+            answer=AsyncMock(),
+        )
+        await main.back_one_step(message, state)
+        self.assertEqual(main.PassengerOrder.roof_luggage, state.state)
+        message.answer.assert_awaited_once()
+
+    async def test_rate_limit_blocks_burst_after_twelve_events(self):
+        middleware = main.RateLimitMiddleware()
+        handler = AsyncMock(return_value=None)
+        event = SimpleNamespace(from_user=SimpleNamespace(id=123))
+        for _ in range(13):
+            await middleware(handler, event, {})
+        self.assertEqual(12, handler.await_count)
 
     def test_order_type_and_yes_no_buttons_are_localized(self):
         self.assertIn("⬅️ Орқага", keyboard_texts(order_type_keyboard("uz")))

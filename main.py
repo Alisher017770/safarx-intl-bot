@@ -1,6 +1,9 @@
 import asyncio
 import html
 import logging
+import re
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
@@ -75,7 +78,7 @@ class SubscriptionMiddleware(BaseMiddleware):
         if not user:
             return await handler(event, data)
 
-        if isinstance(event, CallbackQuery) and event.data == "check_sub":
+        if isinstance(event, CallbackQuery) and event.data.startswith("check_sub"):
             return await handler(event, data)
 
         bot: Bot = data["bot"]
@@ -87,12 +90,48 @@ class SubscriptionMiddleware(BaseMiddleware):
             f"Канал: {config.channel_id}\n"
             "Аъзо бўлгач, ✅ Текшириш тугмасини босинг."
         )
+        resume = None
+        if isinstance(event, Message) and event.text:
+            parts = event.text.split(maxsplit=1)
+            if len(parts) == 2 and parts[0].startswith("/start"):
+                candidate = parts[1].strip()
+                if re.fullmatch(r"(?:trip|order)_\d+", candidate):
+                    resume = candidate
         if isinstance(event, CallbackQuery):
             await event.answer("Аввал каналга аъзо бўлинг.", show_alert=True)
-            await event.message.answer(text, reply_markup=subscribe_keyboard(config.channel_id))
+            await event.message.answer(text, reply_markup=subscribe_keyboard(config.channel_id, resume))
         elif isinstance(event, Message):
-            await event.answer(text, reply_markup=subscribe_keyboard(config.channel_id))
+            await event.answer(text, reply_markup=subscribe_keyboard(config.channel_id, resume))
         return None
+
+
+class RateLimitMiddleware(BaseMiddleware):
+    def __init__(self) -> None:
+        self.events: dict[int, deque[float]] = defaultdict(deque)
+
+    async def __call__(
+        self,
+        handler: Callable[[Any, dict[str, Any]], Awaitable[Any]],
+        event: Any,
+        data: dict[str, Any],
+    ) -> Any:
+        user = getattr(event, "from_user", None)
+        if not user:
+            return await handler(event, data)
+
+        now = time.monotonic()
+        history = self.events[user.id]
+        while history and now - history[0] > 60:
+            history.popleft()
+        recent_ten_seconds = sum(1 for timestamp in history if now - timestamp <= 10)
+        if len(history) >= 40 or recent_ten_seconds >= 12:
+            if isinstance(event, CallbackQuery):
+                await event.answer("Жуда тез босаяпсиз. Бироз кутиб қайта урининг.", show_alert=True)
+            elif isinstance(event, Message):
+                await event.answer("Жуда кўп сўров юборилди. Бироз кутиб қайта урининг.")
+            return None
+        history.append(now)
+        return await handler(event, data)
 
 
 async def is_channel_member(bot: Bot, user_id: int) -> bool:
@@ -166,16 +205,20 @@ class ComplaintFlow(StatesGroup):
 
 
 async def get_or_create_user(message: Message) -> User:
+    return await get_or_create_telegram_user(message.from_user)
+
+
+async def get_or_create_telegram_user(telegram_user: Any) -> User:
     async with database.SessionLocal() as session:
         result = await session.execute(
-            select(User).where(User.telegram_id == message.from_user.id)
+            select(User).where(User.telegram_id == telegram_user.id)
         )
         user = result.scalar_one_or_none()
         if user:
             return user
 
-        full_name = message.from_user.full_name or message.from_user.username or "Фойдаланувчи"
-        user = User(telegram_id=message.from_user.id, full_name=full_name)
+        full_name = telegram_user.full_name or telegram_user.username or "Фойдаланувчи"
+        user = User(telegram_id=telegram_user.id, full_name=full_name)
         session.add(user)
         await session.commit()
         await session.refresh(user)
@@ -320,6 +363,32 @@ def parse_date_choice(text: str | None) -> str | None:
         return datetime.strptime(date_part, "%Y-%m-%d").date().isoformat()
     except ValueError:
         return None
+
+
+def normalize_phone(text: str | None) -> str | None:
+    if not text:
+        return None
+    digits = "".join(character for character in text if character.isdigit())
+    if not 9 <= len(digits) <= 15:
+        return None
+    return f"+{digits}"
+
+
+def normalize_time_choice(text: str | None) -> str | None:
+    if not text:
+        return None
+    value = text.strip()
+    if value in {"⚡ Шошилинч", "⚡ Срочно", "⚡ Srochniy", "🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"}:
+        return value
+    try:
+        return datetime.strptime(value, "%H:%M").strftime("%H:%M")
+    except ValueError:
+        return None
+
+
+def valid_text(text: str | None, minimum: int, maximum: int) -> str | None:
+    value = (text or "").strip()
+    return value if minimum <= len(value) <= maximum else None
 
 
 def maps_link(latitude: float, longitude: float) -> str:
@@ -752,7 +821,9 @@ async def start(message: Message, state: FSMContext, command: CommandObject | No
     )
 
 
-async def show_trip_to_passenger(message: Message, trip_id: int) -> None:
+async def show_trip_to_passenger(message: Message, trip_id: int, requester_id: int | None = None) -> None:
+    telegram_id = requester_id or message.from_user.id
+    lang = await get_user_language(telegram_id)
     async with database.SessionLocal() as session:
         result = await session.execute(
             select(DriverTrip, Driver)
@@ -762,42 +833,42 @@ async def show_trip_to_passenger(message: Message, trip_id: int) -> None:
         )
         row = result.first()
     if not row:
-        lang = await get_user_language(message.from_user.id)
         await message.answer(
             "Бу йўналиш топилмади ёки жой қолмаган."
             if lang == "uz"
             else "Этот маршрут не найден или мест уже нет.",
-            reply_markup=main_menu(is_admin(message.from_user.id), lang),
+            reply_markup=main_menu(is_admin(telegram_id), lang),
         )
         return
     trip, driver = row
     await message.answer(
         format_trip_for_passenger(trip, driver),
-        reply_markup=trip_select_keyboard(trip.id),
+        reply_markup=trip_select_keyboard(trip.id, lang),
         parse_mode="HTML",
     )
 
 
-async def show_channel_order_to_driver(message: Message, order_id: int) -> None:
+async def show_channel_order_to_driver(message: Message, order_id: int, requester_id: int | None = None) -> None:
+    telegram_id = requester_id or message.from_user.id
     async with database.SessionLocal() as session:
         driver_row = await session.execute(
             select(Driver, User)
             .join(User, Driver.user_id == User.id)
-            .where(User.telegram_id == message.from_user.id)
+            .where(User.telegram_id == telegram_id)
             .where(Driver.status == "active")
         )
         driver_match = driver_row.first()
         if not driver_match:
-            lang = await get_user_language(message.from_user.id)
+            lang = await get_user_language(telegram_id)
             await message.answer(
                 "Бу буюртмани қабул қилиш учун аввал ҳайдовчи сифатида рўйхатдан ўтинг ва тасдиқланинг."
                 if lang == "uz"
                 else "Чтобы принять заказ, сначала зарегистрируйтесь как водитель.",
-                reply_markup=main_menu(is_admin(message.from_user.id), lang),
+                reply_markup=main_menu(is_admin(telegram_id), lang),
             )
             return
         driver, driver_user = driver_match
-        lang = driver_user.language or await get_user_language(message.from_user.id)
+        lang = driver_user.language or await get_user_language(telegram_id)
         order = await session.get(Order, order_id)
         if not order or order.status != "searching_driver":
             await message.answer(
@@ -884,11 +955,34 @@ async def help_message(message: Message) -> None:
     await message.answer(text, reply_markup=admin_contacts_keyboard(config.admin_ids, lang))
 
 
-@router.callback_query(F.data == "check_sub")
+@router.callback_query(F.data.startswith("check_sub"))
 async def check_subscription(callback: CallbackQuery, bot: Bot) -> None:
     if await is_channel_member(bot, callback.from_user.id):
-        lang = await get_user_language(callback.from_user.id)
+        user = await get_or_create_telegram_user(callback.from_user)
+        resume = callback.data.split(":", 1)[1] if ":" in callback.data else None
+        lang = user.language if user.language in {"uz", "ru"} else "uz"
         await callback.answer("Аъзолик тасдиқланди." if lang == "uz" else "Подписка подтверждена.")
+        if resume and resume.startswith("trip_"):
+            await show_trip_to_passenger(
+                callback.message,
+                clean_int(resume) or 0,
+                requester_id=callback.from_user.id,
+            )
+            return
+        if resume and resume.startswith("order_"):
+            await show_channel_order_to_driver(
+                callback.message,
+                clean_int(resume) or 0,
+                requester_id=callback.from_user.id,
+            )
+            return
+        if not user.language:
+            await callback.message.answer(intro_text())
+            await callback.message.answer(
+                "Тилни танланг / Выберите язык:",
+                reply_markup=language_keyboard(),
+            )
+            return
         await callback.message.answer(
             "Раҳмат! Энди ботдан фойдаланишингиз мумкин." if lang == "uz" else "Спасибо! Теперь можно пользоваться ботом.",
             reply_markup=main_menu(is_admin(callback.from_user.id), lang),
@@ -900,6 +994,146 @@ async def check_subscription(callback: CallbackQuery, bot: Bot) -> None:
 @router.message(F.text == BACK_BUTTON)
 @router.message(F.text == "⬅️ Orqaga")
 @router.message(F.text == "⬅️ Назад")
+async def back_one_step(message: Message, state: FSMContext) -> None:
+    current = await state.get_state()
+    data = await state.get_data()
+    lang = data.get("lang") or await get_user_language(message.from_user.id)
+
+    if current == PassengerOrder.order_type.state:
+        await state.set_state(PassengerOrder.phone)
+        await message.answer("Телефон рақамингизни юборинг:" if lang == "uz" else "Отправьте номер телефона:", reply_markup=phone_keyboard(lang))
+        return
+    if current == PassengerOrder.from_country.state:
+        await state.set_state(PassengerOrder.order_type)
+        await message.answer("Қандай хизмат керак?" if lang == "uz" else "Какой тип заказа?", reply_markup=order_type_keyboard(lang))
+        return
+    if current == PassengerOrder.from_city.state:
+        await state.set_state(PassengerOrder.from_country)
+        await message.answer("<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>", reply_markup=country_keyboard(lang), parse_mode="HTML")
+        return
+    if current == PassengerOrder.to_city.state:
+        await state.set_state(PassengerOrder.from_city)
+        await message.answer("<b>Қайси вилоят ёки шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какой области или города выезжаете?</b>", reply_markup=city_keyboard(lang, data.get("from_country")), parse_mode="HTML")
+        return
+    if current == PassengerOrder.location.state:
+        await state.set_state(PassengerOrder.to_city)
+        await message.answer("<b>Қайси вилоят ёки шаҳарга борасиз?</b>" if lang == "uz" else "<b>В какую область или город едете?</b>", reply_markup=city_keyboard(lang, opposite_country(data.get("from_city_base"))), parse_mode="HTML")
+        return
+    if current == PassengerOrder.date.state:
+        await state.set_state(PassengerOrder.location)
+        await message.answer("Аниқ олиб кетиш локациянгизни қайта юборинг:" if lang == "uz" else "Повторно отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
+        return
+    if current == PassengerOrder.time.state:
+        if data.get("prefill_trip_id"):
+            await state.set_state(PassengerOrder.location)
+            await message.answer("Аниқ олиб кетиш локациянгизни юборинг:" if lang == "uz" else "Отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
+        else:
+            await state.set_state(PassengerOrder.date)
+            await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
+        return
+    if current == PassengerOrder.passengers_count.state:
+        await state.set_state(PassengerOrder.time)
+        await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
+        return
+    if current == PassengerOrder.has_female_passenger.state:
+        await state.set_state(PassengerOrder.passengers_count)
+        await message.answer("Нечта йўловчи?" if lang == "uz" else "Сколько пассажиров?")
+        return
+    if current == PassengerOrder.roof_luggage.state:
+        if data.get("order_type") == "parcel":
+            await state.set_state(PassengerOrder.time)
+            await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
+        else:
+            await state.set_state(PassengerOrder.has_female_passenger)
+            await message.answer("Йўловчилар орасида аёл киши борми?" if lang == "uz" else "Есть ли среди пассажиров женщина?", reply_markup=yes_no_keyboard(lang))
+        return
+    if current == PassengerOrder.max_price.state:
+        await state.set_state(PassengerOrder.roof_luggage)
+        await message.answer("Том багаж керакми?" if lang == "uz" else "Нужен багажник на крыше?", reply_markup=yes_no_keyboard(lang))
+        return
+    if current == PassengerOrder.comment.state:
+        if data.get("prefill_trip_id"):
+            await state.set_state(PassengerOrder.roof_luggage)
+            await message.answer("Том багаж керакми?" if lang == "uz" else "Нужен багажник на крыше?", reply_markup=yes_no_keyboard(lang))
+        else:
+            await state.set_state(PassengerOrder.max_price)
+            await message.answer("Сизга максимал қайси нарх маъқул?" if lang == "uz" else "Какая максимальная цена вам подходит?", reply_markup=max_price_keyboard(lang))
+        return
+
+    driver_register_steps = {
+        DriverRegister.full_name.state: (DriverRegister.phone, "Телефон рақамингизни юборинг:" if lang == "uz" else "Отправьте номер телефона:", phone_keyboard(lang)),
+        DriverRegister.car_model.state: (DriverRegister.full_name, "Исм ва фамилиянгизни киритинг:" if lang == "uz" else "Введите имя и фамилию:", None),
+        DriverRegister.car_color.state: (DriverRegister.car_model, "Машина моделини киритинг:" if lang == "uz" else "Введите модель машины:", None),
+        DriverRegister.car_number.state: (DriverRegister.car_color, "Машина рангини киритинг:" if lang == "uz" else "Введите цвет машины:", None),
+        DriverRegister.seats_count.state: (DriverRegister.car_number, "Машина давлат рақамини киритинг:" if lang == "uz" else "Введите госномер машины:", None),
+        DriverRegister.car_front_photo.state: (DriverRegister.seats_count, "Ўриндиқлар сонини киритинг:" if lang == "uz" else "Введите количество мест:", None),
+        DriverRegister.tech_passport_photo.state: (DriverRegister.car_front_photo, "Машинанинг ОЛД томонидан расмини юборинг." if lang == "uz" else "Отправьте фото машины спереди.", None),
+    }
+    if current in driver_register_steps:
+        previous_state, prompt, markup = driver_register_steps[current]
+        await state.set_state(previous_state)
+        await message.answer(prompt, reply_markup=markup)
+        return
+
+    if current == DriverRegister.phone.state:
+        await state.clear()
+        await message.answer("Асосий меню:" if lang == "uz" else "Главное меню:", reply_markup=main_menu(is_admin(message.from_user.id), lang))
+        return
+
+    if current == DriverTripCreate.from_country.state:
+        await state.clear()
+        await message.answer("Ҳайдовчи менюси:" if lang == "uz" else "Меню водителя:", reply_markup=driver_menu(lang))
+        return
+    if current == DriverTripCreate.from_city.state:
+        await state.set_state(DriverTripCreate.from_country)
+        await message.answer("<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>", reply_markup=country_keyboard(lang), parse_mode="HTML")
+        return
+    if current == DriverTripCreate.to_city.state:
+        await state.set_state(DriverTripCreate.from_city)
+        await message.answer("<b>Қайси вилоят ёки шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какой области или города выезжаете?</b>", reply_markup=city_keyboard(lang, data.get("from_country")), parse_mode="HTML")
+        return
+    if current == DriverTripCreate.date.state:
+        await state.set_state(DriverTripCreate.to_city)
+        await message.answer("<b>Қайси вилоят ёки шаҳарга борасиз?</b>" if lang == "uz" else "<b>В какую область или город едете?</b>", reply_markup=city_keyboard(lang, opposite_country(data.get("from_city_base"))), parse_mode="HTML")
+        return
+    if current == DriverTripCreate.time.state:
+        await state.set_state(DriverTripCreate.date)
+        await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
+        return
+    if current == DriverTripCreate.available_seats.state:
+        await state.set_state(DriverTripCreate.time)
+        await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=time_keyboard(lang))
+        return
+    if current == DriverTripCreate.price_per_person.state:
+        await state.set_state(DriverTripCreate.available_seats)
+        await message.answer("Бўш жой сони нечта?" if lang == "uz" else "Сколько свободных мест?")
+        return
+    if current == DriverTripCreate.roof_luggage.state:
+        await state.set_state(DriverTripCreate.price_per_person)
+        await message.answer("Бир киши учун нархни танланг ёки киритинг:" if lang == "uz" else "Выберите или введите цену:", reply_markup=price_keyboard(lang))
+        return
+    if current == DriverTripCreate.has_female_passenger.state:
+        await state.set_state(DriverTripCreate.roof_luggage)
+        await message.answer("Машинада том багаж борми?" if lang == "uz" else "Есть ли багажник на крыше?", reply_markup=yes_no_keyboard(lang))
+        return
+    if current == DriverTripCreate.comment.state:
+        await state.set_state(DriverTripCreate.has_female_passenger)
+        await message.answer("Йўловчилар орасида аёл киши борми?" if lang == "uz" else "Есть ли среди пассажиров женщина?", reply_markup=yes_no_keyboard(lang))
+        return
+
+    if current == AdminBroadcast.text.state:
+        await state.set_state(AdminBroadcast.target)
+        await message.answer("Кимга хабар юборилсин?" if lang == "uz" else "Кому отправить сообщение?", reply_markup=broadcast_target_keyboard(lang))
+        return
+    if current in {AdminBroadcast.target.state, AdminSearch.query.state, ComplaintFlow.comment.state}:
+        await state.clear()
+        await message.answer("Асосий меню:" if lang == "uz" else "Главное меню:", reply_markup=main_menu(is_admin(message.from_user.id), lang))
+        return
+
+    await state.clear()
+    await message.answer("Асосий меню:" if lang == "uz" else "Главное меню:", reply_markup=main_menu(is_admin(message.from_user.id), lang))
+
+
 @router.message(F.text == "Асосий меню")
 @router.message(F.text == "Asosiy menyu")
 @router.message(F.text == "Главное меню")
@@ -966,7 +1200,17 @@ async def parcel_start(message: Message, state: FSMContext) -> None:
 
 @router.message(PassengerOrder.phone)
 async def passenger_phone(message: Message, state: FSMContext) -> None:
-    phone = message.contact.phone_number if message.contact else message.text
+    phone = normalize_phone(message.contact.phone_number if message.contact else message.text)
+    data = await state.get_data()
+    lang = data.get("lang") or await get_user_language(message.from_user.id)
+    if not phone:
+        await message.answer(
+            "Телефон рақамини тўғри киритинг ёки тугма орқали юборинг."
+            if lang == "uz"
+            else "Введите корректный номер или отправьте его кнопкой.",
+            reply_markup=phone_keyboard(lang),
+        )
+        return
     async with database.SessionLocal() as session:
         result = await session.execute(select(User).where(User.telegram_id == message.from_user.id))
         user = result.scalar_one()
@@ -975,7 +1219,6 @@ async def passenger_phone(message: Message, state: FSMContext) -> None:
         await session.commit()
 
     data = await state.get_data()
-    lang = data.get("lang", await get_user_language(message.from_user.id))
     if data.get("prefill_trip_id"):
         await state.set_state(PassengerOrder.location)
         await message.answer("Аниқ олиб кетиш локациянгизни юборинг:" if lang == "uz" else "Отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
@@ -1117,7 +1360,8 @@ async def passenger_date(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
     date_value = parse_date_choice(message.text)
-    if not date_value:
+    today = datetime.now(timezone(timedelta(hours=5))).date().isoformat()
+    if not date_value or date_value < today:
         await message.answer(
             "Илтимос, санани тугмадан танланг ёки YYYY-MM-DD форматида ёзинг."
             if lang == "uz"
@@ -1134,7 +1378,16 @@ async def passenger_date(message: Message, state: FSMContext) -> None:
 async def passenger_time(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
-    await state.update_data(time=message.text)
+    time_value = normalize_time_choice(message.text)
+    if not time_value or time_value.startswith("🕐"):
+        await message.answer(
+            "Вақтни тугмадан танланг ёки HH:MM форматида киритинг."
+            if lang == "uz"
+            else "Выберите время кнопкой или введите в формате ЧЧ:ММ.",
+            reply_markup=passenger_time_keyboard(lang),
+        )
+        return
+    await state.update_data(time=time_value)
     order_type = data.get("order_type", "passenger")
     if order_type == "parcel":
         await state.update_data(passengers_count=0)
@@ -1153,8 +1406,8 @@ async def passenger_count(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
     count = clean_int(message.text)
-    if not count or count < 1:
-        await message.answer("Йўловчи сонини рақам билан киритинг. Масалан: 2" if lang == "uz" else "Введите количество пассажиров цифрой. Например: 2")
+    if not count or count < 1 or count > 8:
+        await message.answer("Йўловчи сонини 1 дан 8 гача рақам билан киритинг." if lang == "uz" else "Введите количество пассажиров от 1 до 8.")
         return
     await state.update_data(passengers_count=count)
     await state.set_state(PassengerOrder.has_female_passenger)
@@ -1221,11 +1474,31 @@ async def passenger_max_price(message: Message, state: FSMContext) -> None:
 async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
-    comment = None if is_skip_comment(message.text) else message.text
+    comment = None if is_skip_comment(message.text) else valid_text(message.text, 1, 500)
+    if not is_skip_comment(message.text) and not comment:
+        await message.answer(
+            "Изоҳ 500 белгидан ошмасин." if lang == "uz" else "Комментарий не должен превышать 500 символов.",
+            reply_markup=skip_keyboard(lang),
+        )
+        return
 
     async with database.SessionLocal() as session:
         result = await session.execute(select(User).where(User.telegram_id == message.from_user.id))
         user = result.scalar_one()
+        active_orders = await session.scalar(
+            select(func.count(Order.id))
+            .where(Order.passenger_id == user.id)
+            .where(Order.status.in_(["searching_driver", "accepted"]))
+        )
+        if (active_orders or 0) >= 3:
+            await state.clear()
+            await message.answer(
+                "Сизда 3 та фаол буюртма бор. Янгисини очишдан олдин биттасини якунланг ёки бекор қилинг."
+                if lang == "uz"
+                else "У вас уже 3 активных заказа. Завершите или отмените один из них.",
+                reply_markup=main_menu(is_admin(message.from_user.id), lang),
+            )
+            return
         order = Order(
             passenger_id=user.id,
             from_city=data["from_city"],
@@ -1471,7 +1744,15 @@ def driver_menu(lang: str = "uz") -> ReplyKeyboardMarkup:
 async def driver_phone(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
-    phone = message.contact.phone_number if message.contact else message.text
+    phone = normalize_phone(message.contact.phone_number if message.contact else message.text)
+    if not phone:
+        await message.answer(
+            "Телефон рақамини тўғри киритинг ёки тугма орқали юборинг."
+            if lang == "uz"
+            else "Введите корректный номер или отправьте его кнопкой.",
+            reply_markup=phone_keyboard(lang),
+        )
+        return
     await state.update_data(phone=phone)
     await state.set_state(DriverRegister.full_name)
     await message.answer("Исм-фамилиянгизни киритинг:" if lang == "uz" else "Введите имя и фамилию:")
@@ -1481,7 +1762,11 @@ async def driver_phone(message: Message, state: FSMContext) -> None:
 async def driver_full_name(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
-    await state.update_data(full_name=message.text)
+    value = valid_text(message.text, 2, 100)
+    if not value:
+        await message.answer("Исм 2–100 белги бўлиши керак." if lang == "uz" else "Имя должно содержать 2–100 символов.")
+        return
+    await state.update_data(full_name=value)
     await state.set_state(DriverRegister.car_model)
     await message.answer("Машина модели? Масалан: Собалт" if lang == "uz" else "Модель машины? Например: Cobalt")
 
@@ -1490,7 +1775,11 @@ async def driver_full_name(message: Message, state: FSMContext) -> None:
 async def driver_car_model(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
-    await state.update_data(car_model=message.text)
+    value = valid_text(message.text, 2, 50)
+    if not value:
+        await message.answer("Машина модели 2–50 белги бўлиши керак." if lang == "uz" else "Модель должна содержать 2–50 символов.")
+        return
+    await state.update_data(car_model=value)
     await state.set_state(DriverRegister.car_color)
     await message.answer("Машина ранги? Масалан: оқ" if lang == "uz" else "Цвет машины? Например: белый")
 
@@ -1499,7 +1788,11 @@ async def driver_car_model(message: Message, state: FSMContext) -> None:
 async def driver_car_color(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
-    await state.update_data(car_color=message.text)
+    value = valid_text(message.text, 2, 30)
+    if not value:
+        await message.answer("Машина ранги 2–30 белги бўлиши керак." if lang == "uz" else "Цвет должен содержать 2–30 символов.")
+        return
+    await state.update_data(car_color=value)
     await state.set_state(DriverRegister.car_number)
     await message.answer("Давлат рақами? Масалан: 01 А 123 БС" if lang == "uz" else "Госномер? Например: 01 A 123 BC")
 
@@ -1508,7 +1801,11 @@ async def driver_car_color(message: Message, state: FSMContext) -> None:
 async def driver_car_number(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
-    await state.update_data(car_number=message.text)
+    value = valid_text(message.text, 3, 20)
+    if not value or not any(character.isdigit() for character in value):
+        await message.answer("Давлат рақамини тўғри киритинг." if lang == "uz" else "Введите корректный госномер.")
+        return
+    await state.update_data(car_number=value.upper())
     await state.set_state(DriverRegister.seats_count)
     await message.answer(
         "Нечта бўш жой билан ишлайсиз? Масалан: 4"
@@ -1522,11 +1819,11 @@ async def driver_seats(message: Message, state: FSMContext, bot: Bot) -> None:
     data = await state.get_data()
     lang = data.get("lang", "uz")
     seats = clean_int(message.text)
-    if not seats or seats < 1:
+    if not seats or seats < 1 or seats > 8:
         await message.answer(
-            "Ўриндиқлар сонини рақам билан киритинг."
+            "Ўриндиқлар сонини 1 дан 8 гача киритинг."
             if lang == "uz"
-            else "Введите количество мест цифрой."
+            else "Введите количество мест от 1 до 8."
         )
         return
 
@@ -1840,7 +2137,8 @@ async def trip_date(message: Message, state: FSMContext) -> None:
         )
         return
     date_part = parse_date_choice(message.text)
-    if not date_part:
+    today = datetime.now(timezone(timedelta(hours=5))).date().isoformat()
+    if not date_part or date_part < today:
         await message.answer("Илтимос, тугмалардан бирини танланг ёки санани YYYY-MM-DD форматида ёзинг." if lang == "uz" else "Выберите одну из кнопок или введите дату в формате ГГГГ-ММ-ДД.")
         return
     await state.update_data(date=date_part)
@@ -1855,12 +2153,16 @@ async def trip_time(message: Message, state: FSMContext) -> None:
         await state.set_state(DriverTripCreate.date)
         await message.answer("Қайси сана кетасиз?", reply_markup=date_keyboard(lang))
         return
-    if message.text in {"🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"}:
-        await state.update_data(time=message.text)
-        await state.set_state(DriverTripCreate.available_seats)
-        await message.answer("Бўш жой сони нечта?" if lang == "uz" else "Сколько свободных мест?")
+    time_value = normalize_time_choice(message.text)
+    if not time_value:
+        await message.answer(
+            "Вақтни тугмадан танланг ёки HH:MM форматида киритинг."
+            if lang == "uz"
+            else "Выберите время кнопкой или введите в формате ЧЧ:ММ.",
+            reply_markup=time_keyboard(lang),
+        )
         return
-    await state.update_data(time=message.text)
+    await state.update_data(time=time_value)
     await state.set_state(DriverTripCreate.available_seats)
     await message.answer("Бўш жой сони нечта?" if lang == "uz" else "Сколько свободных мест?")
 
@@ -1872,7 +2174,11 @@ async def trip_client_time(message: Message, state: FSMContext) -> None:
         await state.set_state(DriverTripCreate.time)
         await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=time_keyboard(lang))
         return
-    await state.update_data(time=message.text)
+    time_value = normalize_time_choice(message.text)
+    if not time_value or time_value.startswith(("⚡", "🕐")):
+        await message.answer("Вақтни HH:MM форматида киритинг." if lang == "uz" else "Введите время в формате ЧЧ:ММ.")
+        return
+    await state.update_data(time=time_value)
     await state.set_state(DriverTripCreate.available_seats)
     await message.answer("Бўш жой сони нечта?" if lang == "uz" else "Сколько свободных мест?")
 
@@ -1881,8 +2187,8 @@ async def trip_client_time(message: Message, state: FSMContext) -> None:
 async def trip_seats(message: Message, state: FSMContext) -> None:
     lang = await get_user_language(message.from_user.id)
     seats = clean_int(message.text)
-    if not seats or seats < 1:
-        await message.answer("Бўш жой сонини рақам билан киритинг." if lang == "uz" else "Введите количество свободных мест цифрой.")
+    if not seats or seats < 1 or seats > 8:
+        await message.answer("Бўш жой сонини 1 дан 8 гача киритинг." if lang == "uz" else "Введите количество мест от 1 до 8.")
         return
     await state.update_data(available_seats=seats)
     await state.set_state(DriverTripCreate.price_per_person)
@@ -1937,7 +2243,10 @@ async def trip_female_passenger(message: Message, state: FSMContext) -> None:
 async def trip_comment(message: Message, state: FSMContext, bot: Bot) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
-    comment = None if is_skip_comment(message.text) else message.text
+    comment = None if is_skip_comment(message.text) else valid_text(message.text, 1, 500)
+    if not is_skip_comment(message.text) and not comment:
+        await message.answer("Изоҳ 500 белгидан ошмасин." if lang == "uz" else "Комментарий не должен превышать 500 символов.", reply_markup=skip_keyboard(lang))
+        return
     async with database.SessionLocal() as session:
         result = await session.execute(
             select(Driver, User)
@@ -1945,6 +2254,20 @@ async def trip_comment(message: Message, state: FSMContext, bot: Bot) -> None:
             .where(User.telegram_id == message.from_user.id)
         )
         driver, _user = result.one()
+        active_trips = await session.scalar(
+            select(func.count(DriverTrip.id))
+            .where(DriverTrip.driver_id == driver.id)
+            .where(DriverTrip.status == "active")
+        )
+        if (active_trips or 0) >= 5:
+            await state.clear()
+            await message.answer(
+                "Сизда 5 та фаол йўналиш бор. Янгисини очишдан олдин эскисини якунланг."
+                if lang == "uz"
+                else "У вас уже 5 активных маршрутов. Сначала завершите старый маршрут.",
+                reply_markup=driver_menu(lang),
+            )
+            return
         trip = DriverTrip(
             driver_id=driver.id,
             from_city=data["from_city"],
@@ -3813,6 +4136,31 @@ async def auto_expire_trips(bot: Bot) -> None:
         await asyncio.sleep(5 * 60)  # har 5 daqiqada tekshiradi
 
 
+async def warn_if_channel_unprotected(bot: Bot) -> None:
+    """Notify admins when Telegram's channel content protection is disabled."""
+    if not config.channel_id:
+        return
+    try:
+        channel = await bot.get_chat(config.channel_id)
+    except Exception as exc:
+        logging.warning("Kanal himoyasi tekshirilmadi: %s", exc)
+        return
+    if getattr(channel, "has_protected_content", False):
+        return
+
+    warning = (
+        "⚠️ <b>Канал ҳимояси ўчиқ</b>\n\n"
+        "Канал постларини переслать қилиш ва сақлашни чеклаш учун:\n"
+        "Канал → Управление каналом → Тип канала → "
+        "<b>Запретить копирование</b> созламасини ёқинг."
+    )
+    for admin_id in config.admin_ids:
+        try:
+            await bot.send_message(admin_id, warning, parse_mode="HTML")
+        except Exception as exc:
+            logging.warning("Kanal himoyasi haqida adminga xabar yuborilmadi: %s", exc)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     database.setup_database(config.database_url)
@@ -3823,12 +4171,15 @@ async def main() -> None:
         default=DefaultBotProperties(protect_content=True),
     )
     dp = Dispatcher()
+    dp.message.middleware(RateLimitMiddleware())
+    dp.callback_query.middleware(RateLimitMiddleware())
     dp.message.middleware(SubscriptionMiddleware())
     dp.callback_query.middleware(SubscriptionMiddleware())
     dp.include_router(router)
 
     async def on_startup(bot: Bot) -> None:
         asyncio.create_task(auto_expire_trips(bot))
+        await warn_if_channel_unprotected(bot)
 
     dp.startup.register(on_startup)
     await dp.start_polling(bot)
