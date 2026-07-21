@@ -10,7 +10,7 @@ from aiogram.filters import CommandObject
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InputMediaPhoto, KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup
 from sqlalchemy import delete, func, or_, select, update
 
 import database
@@ -1676,28 +1676,44 @@ async def driver_tech_passport_photo(message: Message, state: FSMContext, bot: B
         f"💺 Ўриндиқ: {data['seats_count']}\n\n"
         f"Қуйида фотолар келади. Тасдиқлаш ёки рад этиш учун тугмалардан фойдаланинг."
     )
-    media_group = [
-        InputMediaPhoto(media=data["car_front_photo"], caption="🚗 Машинанинг олд кўриниши"),
-        InputMediaPhoto(media=data["tech_passport_photo"], caption="📄 Автомобиль техпаспорти"),
-    ]
+    notified_admins = 0
     for admin_id in config.admin_ids:
         logging.info("Админга юборилмоқда: admin_id=%s", admin_id)
         try:
-            await bot.send_media_group(admin_id, media=media_group)
-        except Exception as exc:
-            logging.error("Ҳайдовчи расмлари албоми юборилмади admin_id=%s error=%s", admin_id, exc)
-        try:
             await bot.send_message(admin_id, admin_text, reply_markup=admin_driver_keyboard(driver.id))
+            notified_admins += 1
             logging.info("Админ хабари юборилди: admin_id=%s driver_id=%s", admin_id, driver.id)
         except Exception as exc:
             logging.error("Админ хабари юборилмади: admin_id=%s error=%s", admin_id, exc)
+            continue
+
+        for file_id, caption in (
+            (data["car_front_photo"], "🚗 Машинанинг олд кўриниши"),
+            (data["tech_passport_photo"], "📄 Автомобиль техпаспорти"),
+        ):
+            try:
+                await bot.send_photo(admin_id, photo=file_id, caption=caption)
+            except Exception as exc:
+                logging.error(
+                    "Ҳайдовчи расми юборилмади admin_id=%s driver_id=%s error=%s",
+                    admin_id,
+                    driver.id,
+                    exc,
+                )
 
     await state.clear()
-    await message.answer(
-        "Аризангиз админга юборилди. Тасдиқланишини кутинг."
-        if data.get("lang", "uz") == "uz"
-        else "Ваша заявка отправлена администратору. Ожидайте подтверждения."
-    )
+    if notified_admins:
+        await message.answer(
+            "Аризангиз админга юборилди. Тасдиқланишини кутинг."
+            if data.get("lang", "uz") == "uz"
+            else "Ваша заявка отправлена администратору. Ожидайте подтверждения."
+        )
+    else:
+        await message.answer(
+            "Аризангиз сақланди, лекин админга хабар юборишда хато чиқди. Админ билан боғланинг."
+            if data.get("lang", "uz") == "uz"
+            else "Заявка сохранена, но уведомление администратору не отправилось. Свяжитесь с администратором."
+        )
 
 
 @router.message(F.text == "Йўналиш қўшиш")
