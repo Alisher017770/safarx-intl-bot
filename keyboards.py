@@ -389,11 +389,12 @@ def order_type_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
     )
 
 
-def subscribe_keyboard(channel_id: str):
+def subscribe_keyboard(channel_id: str, resume: str | None = None):
     channel_url = f"https://t.me/{channel_id.lstrip('@')}" if channel_id.startswith("@") else "https://t.me/SafarX_0"
     builder = InlineKeyboardBuilder()
     builder.button(text="📢 Каналга аъзо бўлиш", url=channel_url)
-    builder.button(text="✅ Текшириш", callback_data="check_sub")
+    callback_data = f"check_sub:{resume}" if resume else "check_sub"
+    builder.button(text="✅ Текшириш", callback_data=callback_data)
     builder.adjust(1)
     return builder.as_markup()
 
