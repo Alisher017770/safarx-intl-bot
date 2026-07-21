@@ -74,7 +74,7 @@ class SubscriptionMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         user = getattr(event, "from_user", None)
-        if not user or is_admin(user.id):
+        if not user:
             return await handler(event, data)
 
         if isinstance(event, CallbackQuery) and event.data == "check_sub":
@@ -105,7 +105,9 @@ async def is_channel_member(bot: Bot, user_id: int) -> bool:
     except Exception as exc:
         logging.warning("Kanal a'zoligi tekshirilmadi: %s", exc)
         return False
-    return member.status in {"creator", "administrator", "member"}
+    if member.status in {"creator", "administrator", "member"}:
+        return True
+    return member.status == "restricted" and bool(getattr(member, "is_member", False))
 
 
 class PassengerOrder(StatesGroup):
