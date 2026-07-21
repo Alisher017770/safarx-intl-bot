@@ -34,26 +34,6 @@ RUSSIA_CITIES = [
     "Краснодар",
 ]
 CITIES = UZBEKISTAN_CITIES + RUSSIA_CITIES
-DISTRICTS_BY_CITY = {
-    "Андижон": [
-        "Андижон шаҳар",
-        "Андижон тумани",
-        "Асака",
-        "Балиқчи",
-        "Бўстон",
-        "Булоқбоши",
-        "Избоскан",
-        "Жалақудуқ",
-        "Марҳамат",
-        "Олтинкўл",
-        "Пахтаобод",
-        "Қўрғонтепа",
-        "Шаҳрихон",
-        "Улуғнор",
-        "Хўжаобод",
-        "Хонобод",
-    ],
-}
 COUNTRY_BUTTONS = {
     "uz": "🇺🇿 ЎЗБЕКИСТОН",
     "ru": "🇷🇺 РОССИЯ",
@@ -229,12 +209,6 @@ def city_keyboard(lang: str = "uz", country: str | None = None) -> ReplyKeyboard
         [KeyboardButton(text=city) for city in cities[index : index + 2]]
         for index in range(0, len(cities), 2)
     ]
-    return ReplyKeyboardMarkup(keyboard=with_back(rows, lang), resize_keyboard=True, one_time_keyboard=True)
-
-
-def district_keyboard(city: str, lang: str = "uz") -> ReplyKeyboardMarkup:
-    districts = DISTRICTS_BY_CITY.get(city, [])
-    rows = [[KeyboardButton(text=district)] for district in districts]
     return ReplyKeyboardMarkup(keyboard=with_back(rows, lang), resize_keyboard=True, one_time_keyboard=True)
 
 
