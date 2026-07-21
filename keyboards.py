@@ -60,8 +60,8 @@ COUNTRY_BUTTONS = {
 }
 PRICE_OPTIONS = [500000, 750000, 1000000, 1500000, 2000000]
 TIME_OPTIONS = [
-    "⚡ Srochniy",
-    "🕐 Klient vaqti",
+    "⚡ Шошилинч",
+    "🕐 Мижоз вақти",
     "06:00",
     "07:00",
     "08:00",
@@ -81,35 +81,35 @@ TIME_OPTIONS = [
     "22:00",
     "23:00",
 ]
-BACK_BUTTON = "⬅️ Orqaga"
+BACK_BUTTON = "⬅️ Орқага"
 BACK_BUTTON_RU = "⬅️ Назад"
-LANGUAGE_BUTTONS = {"uz": "🌐 Til", "ru": "🌐 Язык"}
+LANGUAGE_BUTTONS = {"uz": "🌐 Тил", "ru": "🌐 Язык"}
 BUTTONS = {
     "uz": {
-        "passenger": "🚕 Yo'lovchiman",
-        "parcel": "📦 Pochta/Buyum",
-        "driver": "🚘 Haydovchiman",
-        "my_orders": "📦 Buyurtmalarim",
-        "profile": "👤 Profil",
-        "help": "☎️ Yordam",
-        "analysis": "📊 Analiz",
-        "passengers": "👥 Yo'lovchilar",
-        "drivers": "🚘 Haydovchilar",
-        "open_orders": "📦 Ochiq buyurtmalar",
-        "broadcast": "📢 Xabar yuborish",
-        "search": "🔍 Qidirish",
-        "send_phone": "📞 Telefon raqamni yuborish",
-        "send_location": "📍 Lokatsiyani yuborish",
-        "today": "Bugun",
-        "tomorrow": "Ertaga",
-        "after_tomorrow": "Indinga",
-        "up_to": "so'mgacha",
-        "any_price": "Farqi yo'q",
-        "yes": "Ha",
-        "no": "Yo'q",
-        "skip_comment": "Izoh yo'q",
-        "join_channel": "📢 Kanalga a'zo bo'lish",
-        "check": "✅ Tekshirish",
+        "passenger": "🚕 Йўловчиман",
+        "parcel": "📦 Почта/Буюм",
+        "driver": "🚘 Ҳайдовчиман",
+        "my_orders": "📦 Буюртмаларим",
+        "profile": "👤 Профил",
+        "help": "☎️ Ёрдам",
+        "analysis": "📊 Анализ",
+        "passengers": "👥 Йўловчилар",
+        "drivers": "🚘 Ҳайдовчилар",
+        "open_orders": "📦 Очиқ буюртмалар",
+        "broadcast": "📢 Хабар юбориш",
+        "search": "🔍 Қидириш",
+        "send_phone": "📞 Телефон рақамни юбориш",
+        "send_location": "📍 Локацияни юбориш",
+        "today": "Бугун",
+        "tomorrow": "Эртага",
+        "after_tomorrow": "Индинга",
+        "up_to": "сўмгача",
+        "any_price": "Фарқи йўқ",
+        "yes": "Ҳа",
+        "no": "Йўқ",
+        "skip_comment": "Изоҳ йўқ",
+        "join_channel": "📢 Каналга аъзо бўлиш",
+        "check": "✅ Текшириш",
     },
     "ru": {
         "passenger": "🚕 Я пассажир",
@@ -253,7 +253,7 @@ def price_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
     rows = []
     for index in range(0, len(PRICE_OPTIONS), 2):
         row = [
-            KeyboardButton(text=f"{price:,} so'm".replace(",", " "))
+            KeyboardButton(text=f"{price:,} сўм".replace(",", " "))
             for price in PRICE_OPTIONS[index : index + 2]
         ]
         rows.append(row)
@@ -273,8 +273,8 @@ def max_price_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
 
 
 def passenger_time_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
-    """Yo'lovchi uchun vaqt tanlash - Klient vaqti yo'q."""
-    urgent = "⚡ Срочно" if lang == "ru" else "⚡ Srochniy"
+    """Йўловчи учун вақт танлаш — Мижоз вақти йўқ."""
+    urgent = "⚡ Срочно" if lang == "ru" else "⚡ Шошилинч"
     times = [urgent, "06:00", "07:00", "08:00", "09:00", "10:00",
              "11:00", "12:00", "13:00", "14:00", "15:00", "16:00",
              "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00"]
@@ -313,7 +313,7 @@ def skip_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
 
 def language_keyboard():
     builder = InlineKeyboardBuilder()
-    builder.button(text="🇺🇿 O'zbekcha", callback_data="lang:uz")
+    builder.button(text="🇺🇿 Ўзбекча", callback_data="lang:uz")
     builder.button(text="🇷🇺 Русский", callback_data="lang:ru")
     builder.adjust(2)
     return builder.as_markup()
@@ -321,8 +321,8 @@ def language_keyboard():
 
 def admin_driver_keyboard(driver_id: int):
     builder = InlineKeyboardBuilder()
-    builder.button(text="✅ Tasdiqlash", callback_data=f"driver:approve:{driver_id}")
-    builder.button(text="❌ Rad etish", callback_data=f"driver:reject:{driver_id}")
+    builder.button(text="✅ Тасдиқлаш", callback_data=f"driver:approve:{driver_id}")
+    builder.button(text="❌ Рад этиш", callback_data=f"driver:reject:{driver_id}")
     builder.adjust(2)
     return builder.as_markup()
 
@@ -330,9 +330,9 @@ def admin_driver_keyboard(driver_id: int):
 def admin_driver_manage_keyboard(driver_id: int, status: str):
     builder = InlineKeyboardBuilder()
     if status == "active":
-        builder.button(text="🚫 Bloklash", callback_data=f"driver:block:{driver_id}")
+        builder.button(text="🚫 Блоклаш", callback_data=f"driver:block:{driver_id}")
     elif status == "blocked":
-        builder.button(text="✅ Blokdan chiqarish", callback_data=f"driver:unblock:{driver_id}")
+        builder.button(text="✅ Блокдан чиқариш", callback_data=f"driver:unblock:{driver_id}")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -346,31 +346,31 @@ def broadcast_target_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
         ]
     else:
         rows = [
-            [KeyboardButton(text="Hammaga")],
-            [KeyboardButton(text="Yo'lovchilarga")],
-            [KeyboardButton(text="Haydovchilarga")],
+            [KeyboardButton(text="Ҳаммага")],
+            [KeyboardButton(text="Йўловчиларга")],
+            [KeyboardButton(text="Ҳайдовчиларга")],
         ]
     return ReplyKeyboardMarkup(keyboard=with_back(rows, lang), resize_keyboard=True, one_time_keyboard=True)
 
 
 def order_keyboard(order_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
-    builder.button(text="✅ Qabul qilish" if lang == "uz" else "✅ Принять", callback_data=f"order:accept:{order_id}")
-    builder.button(text="↪️ O'tkazib yuborish" if lang == "uz" else "↪️ Пропустить", callback_data=f"order:skip:{order_id}")
+    builder.button(text="✅ Қабул қилиш" if lang == "uz" else "✅ Принять", callback_data=f"order:accept:{order_id}")
+    builder.button(text="↪️ Ўтказиб юбориш" if lang == "uz" else "↪️ Пропустить", callback_data=f"order:skip:{order_id}")
     builder.adjust(2)
     return builder.as_markup()
 
 
 def trip_select_keyboard(trip_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
-    builder.button(text="✅ Tanlash" if lang == "uz" else "✅ Выбрать", callback_data=f"trip:select:{trip_id}")
+    builder.button(text="✅ Танлаш" if lang == "uz" else "✅ Выбрать", callback_data=f"trip:select:{trip_id}")
     return builder.as_markup()
 
 
 def channel_trip_keyboard(trip_id: int, bot_username: str):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="🚕 Botda tanlash",
+        text="🚕 Ботда танлаш",
         url=f"https://t.me/{bot_username}?start=trip_{trip_id}",
     )
     return builder.as_markup()
@@ -379,28 +379,28 @@ def channel_trip_keyboard(trip_id: int, bot_username: str):
 def channel_order_keyboard(order_id: int, bot_username: str):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="🚕 Qabul qilish",
+        text="🚕 Қабул қилиш",
         url=f"https://t.me/{bot_username}?start=order_{order_id}",
     )
     return builder.as_markup()
 
 
 def driver_services_keyboard() -> ReplyKeyboardMarkup:
-    """Haydovchi o'ziga xos xizmatlarini belgilash tugmalari."""
+    """Ҳайдовчи ўзига хос хизматларини белгилаш тугмалари."""
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🚗 Oddiy"), KeyboardButton(text="🚪 Oldi-bosh xizmati")],
+            [KeyboardButton(text="🚗 Оддий"), KeyboardButton(text="🚪 Олди-бош хизмати")],
         ],
         resize_keyboard=True,
     )
 
 
 def order_type_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
-    """Yo'lovchi buyurtma turi: yo'lovchi yoki pochta."""
+    """Йўловчи буюртма тури: йўловчи ёки почта."""
     if lang == "uz":
         return ReplyKeyboardMarkup(
             keyboard=[
-                [KeyboardButton(text="🧍 Yo'lovchi"), KeyboardButton(text="📦 Pochta/buyum yuborish")],
+                [KeyboardButton(text="🧍 Йўловчи"), KeyboardButton(text="📦 Почта/буюм юбориш")],
             ],
             resize_keyboard=True,
         )
@@ -412,7 +412,7 @@ def order_type_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
     )
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="🚕 Qabul qilish",
+        text="🚕 Қабул қилиш",
         url=f"https://t.me/{bot_username}?start=order_{order_id}",
     )
     return builder.as_markup()
@@ -421,15 +421,15 @@ def order_type_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
 def subscribe_keyboard(channel_id: str):
     channel_url = f"https://t.me/{channel_id.lstrip('@')}" if channel_id.startswith("@") else "https://t.me/SafarX_0"
     builder = InlineKeyboardBuilder()
-    builder.button(text="📢 Kanalga a'zo bo'lish", url=channel_url)
-    builder.button(text="✅ Tekshirish", callback_data="check_sub")
+    builder.button(text="📢 Каналга аъзо бўлиш", url=channel_url)
+    builder.button(text="✅ Текшириш", callback_data="check_sub")
     builder.adjust(1)
     return builder.as_markup()
 
 
 def admin_contacts_keyboard(admin_ids: list[int], lang: str = "uz"):
     builder = InlineKeyboardBuilder()
-    label = "Admin" if lang == "uz" else "Админ"
+    label = "Админ" if lang == "uz" else "Админ"
     for index, admin_id in enumerate(admin_ids, start=1):
         builder.button(text=f"{label} {index}", url=f"tg://user?id={admin_id}")
     builder.adjust(1)
@@ -438,9 +438,9 @@ def admin_contacts_keyboard(admin_ids: list[int], lang: str = "uz"):
 
 def accepted_order_keyboard(order_id: int, passenger_telegram_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
-    builder.button(text="👤 Klient lichkasi" if lang == "uz" else "👤 Профиль клиента", url=f"tg://user?id={passenger_telegram_id}")
-    builder.button(text="✅ Safarni yakunlash" if lang == "uz" else "✅ Завершить поездку", callback_data=f"order:finish:{order_id}")
-    builder.button(text="❌ Buyurtmani bekor qilish" if lang == "uz" else "❌ Отменить заказ", callback_data=f"order:cancel:{order_id}")
+    builder.button(text="👤 Клиент личкаси" if lang == "uz" else "👤 Профиль клиента", url=f"tg://user?id={passenger_telegram_id}")
+    builder.button(text="✅ Сафарни якунлаш" if lang == "uz" else "✅ Завершить поездку", callback_data=f"order:finish:{order_id}")
+    builder.button(text="❌ Буюртмани бекор қилиш" if lang == "uz" else "❌ Отменить заказ", callback_data=f"order:cancel:{order_id}")
     builder.adjust(1)
     return builder.as_markup()
 
@@ -448,11 +448,11 @@ def accepted_order_keyboard(order_id: int, passenger_telegram_id: int, lang: str
 def completion_confirmation_keyboard(order_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="✅ Ha, safar yakunlandi" if lang == "uz" else "✅ Да, поездка завершена",
+        text="✅ Ҳа, сафар якунланди" if lang == "uz" else "✅ Да, поездка завершена",
         callback_data=f"complete:confirm:{order_id}",
     )
     builder.button(
-        text="⚠️ Muammo / shikoyat" if lang == "uz" else "⚠️ Проблема / жалоба",
+        text="⚠️ Муаммо / шикоят" if lang == "uz" else "⚠️ Проблема / жалоба",
         callback_data=f"complete:complaint:{order_id}",
     )
     builder.adjust(1)
@@ -463,14 +463,14 @@ def rating_keyboard(order_id: int):
     builder = InlineKeyboardBuilder()
     for stars in range(1, 6):
         builder.button(text=f"{stars} ⭐", callback_data=f"rating:{stars}:{order_id}")
-    builder.button(text="⚠️ Shikoyat / Жалоба", callback_data=f"complete:complaint:{order_id}")
+    builder.button(text="⚠️ Шикоят / Жалоба", callback_data=f"complete:complaint:{order_id}")
     builder.adjust(5, 1)
     return builder.as_markup()
 
 
 def complaint_reason_keyboard(order_id: int, lang: str = "uz"):
     reasons = (
-        [("Haydovchi kelmadi", "no_show"), ("Muomala yomon", "behavior"), ("Xavfli haydash", "unsafe"), ("Narx muammosi", "price"), ("Boshqa", "other")]
+        [("Ҳайдовчи келмади", "no_show"), ("Муомала ёмон", "behavior"), ("Хавфли ҳайдаш", "unsafe"), ("Нарх муаммоси", "price"), ("Бошқа", "other")]
         if lang == "uz" else
         [("Водитель не приехал", "no_show"), ("Грубое отношение", "behavior"), ("Опасное вождение", "unsafe"), ("Проблема с ценой", "price"), ("Другое", "other")]
     )
@@ -484,7 +484,7 @@ def complaint_reason_keyboard(order_id: int, lang: str = "uz"):
 def passenger_order_keyboard(order_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="❌ Buyurtmani bekor qilish" if lang == "uz" else "❌ Отменить заказ",
+        text="❌ Буюртмани бекор қилиш" if lang == "uz" else "❌ Отменить заказ",
         callback_data=f"passenger_order:cancel:{order_id}",
     )
     return builder.as_markup()
@@ -493,11 +493,11 @@ def passenger_order_keyboard(order_id: int, lang: str = "uz"):
 def admin_order_keyboard(order_id: int, passenger_telegram_id: int, lang: str = "uz"):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="👤 Yo'lovchi" if lang == "uz" else "👤 Пассажир",
+        text="👤 Йўловчи" if lang == "uz" else "👤 Пассажир",
         url=f"tg://user?id={passenger_telegram_id}",
     )
     builder.button(
-        text="❌ Buyurtmani yopish" if lang == "uz" else "❌ Закрыть заказ",
+        text="❌ Буюртмани ёпиш" if lang == "uz" else "❌ Закрыть заказ",
         callback_data=f"admin_order:cancel:{order_id}",
     )
     builder.adjust(1)
@@ -516,11 +516,11 @@ def admin_analysis_keyboard(lang: str = "uz"):
         ]
     else:
         buttons = [
-            ("📈 Umumiy", "summary"),
-            ("🚕 Haydovchilar", "drivers"),
-            ("🧍 Yo'lovchilar", "passengers"),
-            ("⭐ Reyting/Shikoyat", "ratings"),
-            ("❌ Yopish", "close"),
+            ("📈 Умумий", "summary"),
+            ("🚕 Ҳайдовчилар", "drivers"),
+            ("🧍 Йўловчилар", "passengers"),
+            ("⭐ Рейтинг/Шикоят", "ratings"),
+            ("❌ Ёпиш", "close"),
         ]
     for label, section in buttons:
         builder.button(text=label, callback_data=f"admin_analysis:{section}")
