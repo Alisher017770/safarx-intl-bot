@@ -4,7 +4,7 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
-CITIES = [
+UZBEKISTAN_CITIES = [
     "Toshkent",
     "Andijon",
     "Farg'ona",
@@ -19,6 +19,21 @@ CITIES = [
     "Navoiy",
     "Qoraqalpog'iston",
 ]
+RUSSIA_CITIES = [
+    "Moskva (Москва)",
+    "Sankt-Peterburg (Санкт-Петербург)",
+    "Qozon (Казань)",
+    "Samara (Самара)",
+    "Ufa (Уфа)",
+    "Yekaterinburg (Екатеринбург)",
+    "Tyumen (Тюмень)",
+    "Chelyabinsk (Челябинск)",
+    "Omsk (Омск)",
+    "Novosibirsk (Новосибирск)",
+    "Volgograd (Волгоград)",
+    "Krasnodar (Краснодар)",
+]
+CITIES = UZBEKISTAN_CITIES + RUSSIA_CITIES
 DISTRICTS_BY_CITY = {
     "Andijon": [
         "Andijon shahar",
@@ -39,7 +54,7 @@ DISTRICTS_BY_CITY = {
         "Xonobod",
     ],
 }
-PRICE_OPTIONS = [200000, 220000, 250000]
+PRICE_OPTIONS = [500000, 750000, 1000000, 1500000, 2000000]
 TIME_OPTIONS = [
     "⚡ Srochniy",
     "🕐 Klient vaqti",
@@ -170,8 +185,34 @@ def location_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
     )
 
 
-def city_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
-    rows = [[KeyboardButton(text=city)] for city in CITIES]
+def city_country(city: str | None) -> str | None:
+    if city in UZBEKISTAN_CITIES:
+        return "uz"
+    if city in RUSSIA_CITIES:
+        return "ru"
+    return None
+
+
+def opposite_country(city: str | None) -> str | None:
+    country = city_country(city)
+    if country == "uz":
+        return "ru"
+    if country == "ru":
+        return "uz"
+    return None
+
+
+def city_keyboard(lang: str = "uz", country: str | None = None) -> ReplyKeyboardMarkup:
+    if country == "uz":
+        cities = UZBEKISTAN_CITIES
+    elif country == "ru":
+        cities = RUSSIA_CITIES
+    else:
+        cities = CITIES
+    rows = [
+        [KeyboardButton(text=city) for city in cities[index : index + 2]]
+        for index in range(0, len(cities), 2)
+    ]
     return ReplyKeyboardMarkup(keyboard=with_back(rows, lang), resize_keyboard=True, one_time_keyboard=True)
 
 

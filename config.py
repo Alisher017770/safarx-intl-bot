@@ -29,7 +29,7 @@ def load_config() -> Config:
         bot_token=token,
         admin_ids=admin_ids,
         database_url=os.getenv("DATABASE_URL", "sqlite+aiosqlite:///taxi_bot.db"),
-        bot_name=os.getenv("BOT_NAME", "SafarX"),
-        bot_username=os.getenv("BOT_USERNAME", "Safarx_bot").lstrip("@"),
+        bot_name=os.getenv("BOT_NAME", "SafarX International"),
+        bot_username=os.getenv("BOT_USERNAME", "SafarX_Intl_bot").lstrip("@"),
         channel_id=os.getenv("CHANNEL_ID") or None,
     )

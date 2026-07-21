@@ -1,6 +1,6 @@
-# SafarX Telegram Bot
+# SafarX International Telegram Bot
 
-`@Safarx_bot` uchun Toshkent va Vodiy yo'nalishlarida yo'lovchi, haydovchi va admin ishlaydigan MVP bot.
+`@SafarX_Intl_bot` uchun O'zbekiston ↔ Rossiya yo'nalishlarida yo'lovchi, haydovchi va admin ishlaydigan alohida bot.
 
 ## Ishga tushirish
 
@@ -20,9 +20,9 @@ nano .env
 BOT_TOKEN=BotFather_tokeningiz
 ADMIN_IDS=7074563321
 DATABASE_URL=sqlite+aiosqlite:///taxi_bot.db
-BOT_NAME=SafarX
-BOT_USERNAME=Safarx_bot
-CHANNEL_ID=@SafarX_0
+BOT_NAME=SafarX International
+BOT_USERNAME=SafarX_Intl_bot
+CHANNEL_ID=
 ```
 
 3. Botni ishga tushiring:
@@ -69,9 +69,9 @@ Variables bo'limiga shularni kiriting:
 BOT_TOKEN=BotFather_tokeningiz
 ADMIN_IDS=7074563321,8654583177
 DATABASE_URL=Railway_PostgreSQL_DATABASE_URL
-BOT_NAME=SafarX
-BOT_USERNAME=Safarx_bot
-CHANNEL_ID=@SafarX_0
+BOT_NAME=SafarX International
+BOT_USERNAME=SafarX_Intl_bot
+CHANNEL_ID=
 ```
 
 `Procfile` ichida worker start command bor:
@@ -83,6 +83,7 @@ worker: python main.py
 ## Nimalar bor
 
 - Yo'lovchi buyurtma beradi.
+- Faqat O'zbekiston ↔ Rossiya xalqaro yo'nalishlariga ruxsat beradi.
 - Haydovchi ro'yxatdan o'tadi.
 - Admin haydovchini tasdiqlaydi.
 - Haydovchi yo'nalish qo'shadi.
