@@ -179,6 +179,40 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("⬅️ Назад", keyboard_texts(order_type_keyboard("ru")))
         self.assertEqual(["Да", "Нет", "⬅️ Назад"], keyboard_texts(yes_no_keyboard("ru")))
 
+    async def test_passenger_route_skips_district_steps(self):
+        with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
+            state = FakeState({"lang": "uz", "from_country": "uz"})
+            message = SimpleNamespace(
+                text="Андижон",
+                from_user=SimpleNamespace(id=1),
+                answer=AsyncMock(),
+            )
+            await main.passenger_from_city(message, state)
+            self.assertEqual("Андижон", state.data["from_city"])
+            self.assertEqual(main.PassengerOrder.to_city, state.state)
+
+            message.text = "Москва"
+            await main.passenger_to_city(message, state)
+            self.assertEqual("Москва", state.data["to_city"])
+            self.assertEqual(main.PassengerOrder.location, state.state)
+
+    async def test_driver_route_skips_district_steps(self):
+        with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
+            state = FakeState({"lang": "uz", "from_country": "uz"})
+            message = SimpleNamespace(
+                text="Андижон",
+                from_user=SimpleNamespace(id=1),
+                answer=AsyncMock(),
+            )
+            await main.trip_from_city(message, state)
+            self.assertEqual("Андижон", state.data["from_city"])
+            self.assertEqual(main.DriverTripCreate.to_city, state.state)
+
+            message.text = "Москва"
+            await main.trip_to_city(message, state)
+            self.assertEqual("Москва", state.data["to_city"])
+            self.assertEqual(main.DriverTripCreate.date, state.state)
+
 
 if __name__ == "__main__":
     unittest.main()
