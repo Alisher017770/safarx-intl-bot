@@ -317,6 +317,17 @@ def clean_int(text: str) -> int | None:
     return int(digits) if digits else None
 
 
+def parse_date_choice(text: str | None) -> str | None:
+    if not text:
+        return None
+    raw_text = text.strip()
+    date_part = raw_text.split(" - ")[-1].strip() if " - " in raw_text else raw_text
+    try:
+        return datetime.strptime(date_part, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        return None
+
+
 def maps_link(latitude: float, longitude: float) -> str:
     return f"https://maps.google.com/?q={latitude},{longitude}"
 
@@ -1189,7 +1200,16 @@ async def passenger_location(message: Message, state: FSMContext) -> None:
 async def passenger_date(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
-    await state.update_data(date=message.text)
+    date_value = parse_date_choice(message.text)
+    if not date_value:
+        await message.answer(
+            "Илтимос, санани тугмадан танланг ёки YYYY-MM-DD форматида ёзинг."
+            if lang == "uz"
+            else "Выберите дату кнопкой или введите её в формате ГГГГ-ММ-ДД.",
+            reply_markup=date_keyboard(lang),
+        )
+        return
+    await state.update_data(date=date_value)
     await state.set_state(PassengerOrder.time)
     await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
 
@@ -1205,7 +1225,7 @@ async def passenger_time(message: Message, state: FSMContext) -> None:
         await state.set_state(PassengerOrder.roof_luggage)
         await message.answer(
             "Том багаж керакми? (Катта буюмлар учун)" if lang == "uz" else "Нужен багажник на крыше?",
-            reply_markup=yes_no_keyboard(),
+            reply_markup=yes_no_keyboard(lang),
         )
         return
     await state.set_state(PassengerOrder.passengers_count)
@@ -1268,8 +1288,13 @@ async def passenger_max_price(message: Message, state: FSMContext) -> None:
         await state.update_data(max_price=None)
     else:
         price = clean_int(message.text)
-        if not price or price < 180000 or price > 300000:
-            await message.answer("Нархни тугмалардан танланг." if lang == "uz" else "Выберите цену кнопкой.", reply_markup=max_price_keyboard(lang))
+        if not price or price < 100000 or price > 10000000:
+            await message.answer(
+                "Нархни тугмалардан танланг ёки 100 000–10 000 000 сўм оралиғида киритинг."
+                if lang == "uz"
+                else "Выберите цену кнопкой или введите от 100 000 до 10 000 000 сум.",
+                reply_markup=max_price_keyboard(lang),
+            )
             return
         await state.update_data(max_price=price)
     await state.set_state(PassengerOrder.comment)
@@ -1924,11 +1949,8 @@ async def trip_date(message: Message, state: FSMContext) -> None:
         await state.set_state(DriverTripCreate.to_district)
         await message.answer("Орқага қайтдик." if lang == "uz" else "Вернулись назад.")
         return
-    raw_text = message.text.strip()
-    date_part = raw_text.split(" - ")[-1].strip() if " - " in raw_text else raw_text
-    try:
-        datetime.strptime(date_part, "%Y-%m-%d")
-    except ValueError:
+    date_part = parse_date_choice(message.text)
+    if not date_part:
         await message.answer("Илтимос, тугмалардан бирини танланг ёки санани YYYY-MM-DD форматида ёзинг." if lang == "uz" else "Выберите одну из кнопок или введите дату в формате ГГГГ-ММ-ДД.")
         return
     await state.update_data(date=date_part)

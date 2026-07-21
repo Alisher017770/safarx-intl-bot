@@ -399,23 +399,17 @@ def order_type_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
     """Йўловчи буюртма тури: йўловчи ёки почта."""
     if lang == "uz":
         return ReplyKeyboardMarkup(
-            keyboard=[
+            keyboard=with_back([
                 [KeyboardButton(text="🧍 Йўловчи"), KeyboardButton(text="📦 Почта/буюм юбориш")],
-            ],
+            ], lang),
             resize_keyboard=True,
         )
     return ReplyKeyboardMarkup(
-        keyboard=[
+        keyboard=with_back([
             [KeyboardButton(text="🧍 Пассажир"), KeyboardButton(text="📦 Отправить посылку")],
-        ],
+        ], lang),
         resize_keyboard=True,
     )
-    builder = InlineKeyboardBuilder()
-    builder.button(
-        text="🚕 Қабул қилиш",
-        url=f"https://t.me/{bot_username}?start=order_{order_id}",
-    )
-    return builder.as_markup()
 
 
 def subscribe_keyboard(channel_id: str):
