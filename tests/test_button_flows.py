@@ -153,6 +153,7 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
         exact, prefixes = callback_handlers()
         markups = [
             admin_driver_keyboard(1),
+            admin_driver_manage_keyboard(1, "pending"),
             admin_driver_manage_keyboard(1, "active"),
             admin_driver_manage_keyboard(1, "blocked"),
             order_keyboard(1),

@@ -303,11 +303,14 @@ def admin_driver_keyboard(driver_id: int):
 
 def admin_driver_manage_keyboard(driver_id: int, status: str):
     builder = InlineKeyboardBuilder()
-    if status == "active":
+    if status == "pending":
+        builder.button(text="✅ Тасдиқлаш", callback_data=f"driver:approve:{driver_id}")
+        builder.button(text="❌ Рад этиш", callback_data=f"driver:reject:{driver_id}")
+    elif status == "active":
         builder.button(text="🚫 Блоклаш", callback_data=f"driver:block:{driver_id}")
     elif status == "blocked":
         builder.button(text="✅ Блокдан чиқариш", callback_data=f"driver:unblock:{driver_id}")
-    builder.adjust(1)
+    builder.adjust(2 if status == "pending" else 1)
     return builder.as_markup()
 
 
