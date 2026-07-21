@@ -29,8 +29,11 @@ from keyboards import (
     channel_order_keyboard,
     channel_trip_keyboard,
     city_keyboard,
+    city_country,
     complaint_reason_keyboard,
     completion_confirmation_keyboard,
+    country_code,
+    country_keyboard,
     date_keyboard,
     DISTRICTS_BY_CITY,
     district_keyboard,
@@ -108,6 +111,7 @@ async def is_channel_member(bot: Bot, user_id: int) -> bool:
 class PassengerOrder(StatesGroup):
     phone = State()
     order_type = State()
+    from_country = State()
     from_city = State()
     from_district = State()
     to_city = State()
@@ -137,6 +141,7 @@ class DriverRegister(StatesGroup):
 
 
 class DriverTripCreate(StatesGroup):
+    from_country = State()
     from_city = State()
     from_district = State()
     to_city = State()
@@ -859,8 +864,12 @@ async def passenger_start(message: Message, state: FSMContext) -> None:
         await session.commit()
 
     if user.phone:
-        await state.set_state(PassengerOrder.from_city)
-        await message.answer("Qaysi shahardan ketasiz?" if lang == "uz" else "Из какого города выезжаете?", reply_markup=city_keyboard(lang))
+        await state.set_state(PassengerOrder.from_country)
+        await message.answer(
+            "<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
     else:
         await state.set_state(PassengerOrder.phone)
         await message.answer("Telefon raqamingizni yuboring:" if lang == "uz" else "Отправьте номер телефона:", reply_markup=phone_keyboard(lang))
@@ -878,8 +887,12 @@ async def parcel_start(message: Message, state: FSMContext) -> None:
         db_user.role = "passenger"
         await session.commit()
     if user.phone:
-        await state.set_state(PassengerOrder.from_city)
-        await message.answer("Pochta qaysi shahardan ketadi?" if lang == "uz" else "Из какого города отправляете посылку?", reply_markup=city_keyboard(lang))
+        await state.set_state(PassengerOrder.from_country)
+        await message.answer(
+            "<b>Почта қайси давлатдан кетади?</b>" if lang == "uz" else "<b>Из какой страны отправляете посылку?</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
     else:
         await state.set_state(PassengerOrder.phone)
         await message.answer("Telefon raqamingizni yuboring:" if lang == "uz" else "Отправьте номер телефона:", reply_markup=phone_keyboard(lang))
@@ -922,8 +935,37 @@ async def passenger_order_type(message: Message, state: FSMContext) -> None:
         return
     is_parcel = message.text in ["📦 Pochta/buyum yuborish", "📦 Отправить посылку"]
     await state.update_data(order_type="parcel" if is_parcel else "passenger")
+    await state.set_state(PassengerOrder.from_country)
+    await message.answer(
+        "<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>",
+        reply_markup=country_keyboard(lang),
+        parse_mode="HTML",
+    )
+
+
+@router.message(PassengerOrder.from_country)
+async def passenger_from_country(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    lang = data.get("lang", await get_user_language(message.from_user.id))
+    if message.text == back_button(lang):
+        await state.clear()
+        await message.answer("Бекор қилинди." if lang == "uz" else "Отменено.", reply_markup=main_menu(False, lang))
+        return
+    selected_country = country_code(message.text)
+    if not selected_country:
+        await message.answer(
+            "<b>Давлатни тугмадан танланг:</b>" if lang == "uz" else "<b>Выберите страну кнопкой:</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
+        return
+    await state.update_data(from_country=selected_country)
     await state.set_state(PassengerOrder.from_city)
-    await message.answer("Qaysi shahardan ketasiz?" if lang == "uz" else "Из какого города выезжаете?", reply_markup=city_keyboard(lang))
+    await message.answer(
+        "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+        reply_markup=city_keyboard(lang, selected_country),
+        parse_mode="HTML",
+    )
 
 
 @router.message(PassengerOrder.from_city)
@@ -931,28 +973,33 @@ async def passenger_from_city(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
     if message.text == back_button(lang):
-        await state.clear()
-        await message.answer("Bekor qilindi." if lang == "uz" else "Отменено.", reply_markup=main_menu(False, lang))
-        return
-    if message.text not in CITIES:
+        await state.set_state(PassengerOrder.from_country)
         await message.answer(
-            "Shaharni tugmalardan tanlang." if lang == "uz" else "Выберите город кнопкой.",
-            reply_markup=city_keyboard(lang),
+            "<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
+        return
+    if message.text not in CITIES or city_country(message.text) != data.get("from_country"):
+        await message.answer(
+            "Шаҳарни тугмалардан танланг." if lang == "uz" else "Выберите город кнопкой.",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
         )
         return
     if needs_district(message.text):
         await state.update_data(from_city_base=message.text)
         await state.set_state(PassengerOrder.from_district)
         await message.answer(
-            "Qaysi tumandan ketasiz?" if lang == "uz" else "Из какого района выезжаете?",
+            "Қайси тумандан кетасиз?" if lang == "uz" else "Из какого района выезжаете?",
             reply_markup=district_keyboard(message.text, lang),
         )
         return
     await state.update_data(from_city=message.text, from_city_base=message.text)
     await state.set_state(PassengerOrder.to_city)
     await message.answer(
-        "Qayerga borasiz?" if lang == "uz" else "В какой город едете?",
+        "<b>Қаерга борасиз?</b>" if lang == "uz" else "<b>В какой город едете?</b>",
         reply_markup=city_keyboard(lang, opposite_country(message.text)),
+        parse_mode="HTML",
     )
 
 
@@ -962,14 +1009,19 @@ async def passenger_from_district(message: Message, state: FSMContext) -> None:
     lang = data.get("lang", await get_user_language(message.from_user.id))
     if message.text == back_button(lang):
         await state.set_state(PassengerOrder.from_city)
-        await message.answer("Qaysi shahardan ketasiz?" if lang == "uz" else "Из какого города выезжаете?", reply_markup=city_keyboard(lang))
+        await message.answer(
+            "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
+            parse_mode="HTML",
+        )
         return
-    city = data.get("from_city_base", "Andijon")
+    city = data.get("from_city_base", "Андижон")
     await state.update_data(from_city=place_with_district(city, message.text))
     await state.set_state(PassengerOrder.to_city)
     await message.answer(
-        "Qayerga borasiz?" if lang == "uz" else "В какой город едете?",
+        "<b>Қаерга борасиз?</b>" if lang == "uz" else "<b>В какой город едете?</b>",
         reply_markup=city_keyboard(lang, opposite_country(city)),
+        parse_mode="HTML",
     )
 
 
@@ -979,12 +1031,16 @@ async def passenger_to_city(message: Message, state: FSMContext) -> None:
     lang = data.get("lang", await get_user_language(message.from_user.id))
     if message.text == back_button(lang):
         await state.set_state(PassengerOrder.from_city)
-        await message.answer("Qaysi shahardan ketasiz?" if lang == "uz" else "Из какого города выезжаете?", reply_markup=city_keyboard(lang))
+        await message.answer(
+            "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
+            parse_mode="HTML",
+        )
         return
     expected_country = opposite_country(data.get("from_city_base"))
     if message.text not in CITIES or opposite_country(message.text) == expected_country:
         await message.answer(
-            "Yo'nalish O'zbekiston va Rossiya orasida bo'lishi kerak. Shaharni tugmalardan tanlang."
+            "Йўналиш Ўзбекистон ва Россия орасида бўлиши керак. Шаҳарни тугмалардан танланг."
             if lang == "uz"
             else "Маршрут должен быть между Узбекистаном и Россией. Выберите город кнопкой.",
             reply_markup=city_keyboard(lang, expected_country),
@@ -999,7 +1055,7 @@ async def passenger_to_city(message: Message, state: FSMContext) -> None:
         await state.update_data(to_city_base=message.text)
         await state.set_state(PassengerOrder.to_district)
         await message.answer(
-            "Qaysi tumanga borasiz?" if lang == "uz" else "В какой район едете?",
+            "Қайси туманга борасиз?" if lang == "uz" else "В какой район едете?",
             reply_markup=district_keyboard(message.text, lang),
         )
         return
@@ -1015,13 +1071,14 @@ async def passenger_to_district(message: Message, state: FSMContext) -> None:
     if message.text == back_button(lang2):
         await state.set_state(PassengerOrder.to_city)
         await message.answer(
-            "Qayerga borasiz?" if lang2 == "uz" else "В какой город едете?",
+            "<b>Қаерга борасиз?</b>" if lang2 == "uz" else "<b>В какой город едете?</b>",
             reply_markup=city_keyboard(lang2, opposite_country(data2.get("from_city_base"))),
+            parse_mode="HTML",
         )
         return
     data = await state.get_data()
     lang = data.get("lang", await get_user_language(message.from_user.id))
-    city = data.get("to_city_base", "Andijon")
+    city = data.get("to_city_base", "Андижон")
     to_city = place_with_district(city, message.text)
     if to_city == data.get("from_city"):
         await message.answer(
@@ -1648,33 +1705,67 @@ async def trip_start(message: Message, state: FSMContext) -> None:
         return
 
     await state.update_data(lang=lang)
+    await state.set_state(DriverTripCreate.from_country)
+    await message.answer(
+        "<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>",
+        reply_markup=country_keyboard(lang),
+        parse_mode="HTML",
+    )
+
+
+@router.message(DriverTripCreate.from_country)
+async def trip_from_country(message: Message, state: FSMContext) -> None:
+    lang = await get_user_language(message.from_user.id)
+    if message.text == back_button(lang):
+        await state.clear()
+        await message.answer("Бекор қилинди." if lang == "uz" else "Отменено.", reply_markup=driver_menu(lang))
+        return
+    selected_country = country_code(message.text)
+    if not selected_country:
+        await message.answer(
+            "<b>Давлатни тугмадан танланг:</b>" if lang == "uz" else "<b>Выберите страну кнопкой:</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
+        return
+    await state.update_data(from_country=selected_country)
     await state.set_state(DriverTripCreate.from_city)
-    await message.answer("Qayerdan ketasiz?" if lang == "uz" else "Откуда выезжаете?", reply_markup=city_keyboard(lang))
+    await message.answer(
+        "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+        reply_markup=city_keyboard(lang, selected_country),
+        parse_mode="HTML",
+    )
 
 
 @router.message(DriverTripCreate.from_city)
 async def trip_from_city(message: Message, state: FSMContext) -> None:
     lang = await get_user_language(message.from_user.id)
+    data = await state.get_data()
     if message.text == back_button(lang):
-        await state.clear()
-        await message.answer("Bekor qilindi." if lang == "uz" else "Отменено.", reply_markup=driver_menu(lang))
-        return
-    if message.text not in CITIES:
+        await state.set_state(DriverTripCreate.from_country)
         await message.answer(
-            "Shaharni tugmalardan tanlang." if lang == "uz" else "Выберите город кнопкой.",
-            reply_markup=city_keyboard(lang),
+            "<b>Қайси давлатдан йўлга чиқасиз?</b>" if lang == "uz" else "<b>Из какой страны выезжаете?</b>",
+            reply_markup=country_keyboard(lang),
+            parse_mode="HTML",
+        )
+        return
+    if message.text not in CITIES or city_country(message.text) != data.get("from_country"):
+        await message.answer(
+            "Шаҳарни тугмалардан танланг." if lang == "uz" else "Выберите город кнопкой.",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
         )
         return
     if needs_district(message.text):
         await state.update_data(from_city_base=message.text)
         await state.set_state(DriverTripCreate.from_district)
-        await message.answer("Qaysi tumandan ketasiz?" if lang == "uz" else "Из какого района выезжаете?", reply_markup=district_keyboard(message.text, lang))
+        await message.answer("Қайси тумандан кетасиз?" if lang == "uz" else "Из какого района выезжаете?", reply_markup=district_keyboard(message.text, lang))
         return
     await state.update_data(from_city=message.text, from_city_base=message.text)
     await state.set_state(DriverTripCreate.to_city)
     await message.answer(
-        "Qayerga borasiz?" if lang == "uz" else "Куда едете?",
+        "<b>Қаерга борасиз?</b>" if lang == "uz" else "<b>Куда едете?</b>",
         reply_markup=city_keyboard(lang, opposite_country(message.text)),
+        parse_mode="HTML",
     )
 
 
@@ -1683,15 +1774,21 @@ async def trip_from_district(message: Message, state: FSMContext) -> None:
     lang = await get_user_language(message.from_user.id)
     if message.text == back_button(lang):
         await state.set_state(DriverTripCreate.from_city)
-        await message.answer("Qayerdan ketasiz?" if lang == "uz" else "Откуда выезжаете?", reply_markup=city_keyboard(lang))
+        data = await state.get_data()
+        await message.answer(
+            "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
+            parse_mode="HTML",
+        )
         return
     data = await state.get_data()
-    city = data.get("from_city_base", "Andijon")
+    city = data.get("from_city_base", "Андижон")
     await state.update_data(from_city=place_with_district(city, message.text))
     await state.set_state(DriverTripCreate.to_city)
     await message.answer(
-        "Qayerga borasiz?" if lang == "uz" else "Куда едете?",
+        "<b>Қаерга борасиз?</b>" if lang == "uz" else "<b>Куда едете?</b>",
         reply_markup=city_keyboard(lang, opposite_country(city)),
+        parse_mode="HTML",
     )
 
 
@@ -1700,13 +1797,18 @@ async def trip_to_city(message: Message, state: FSMContext) -> None:
     lang = await get_user_language(message.from_user.id)
     if message.text == back_button(lang):
         await state.set_state(DriverTripCreate.from_city)
-        await message.answer("Qayerdan ketasiz?" if lang == "uz" else "Откуда выезжаете?", reply_markup=city_keyboard(lang))
+        data = await state.get_data()
+        await message.answer(
+            "<b>Қайси шаҳардан кетасиз?</b>" if lang == "uz" else "<b>Из какого города выезжаете?</b>",
+            reply_markup=city_keyboard(lang, data.get("from_country")),
+            parse_mode="HTML",
+        )
         return
     data = await state.get_data()
     expected_country = opposite_country(data.get("from_city_base"))
     if message.text not in CITIES or opposite_country(message.text) == expected_country:
         await message.answer(
-            "Yo'nalish O'zbekiston va Rossiya orasida bo'lishi kerak. Shaharni tugmalardan tanlang."
+            "Йўналиш Ўзбекистон ва Россия орасида бўлиши керак. Шаҳарни тугмалардан танланг."
             if lang == "uz"
             else "Маршрут должен быть между Узбекистаном и Россией. Выберите город кнопкой.",
             reply_markup=city_keyboard(lang, expected_country),
@@ -1720,7 +1822,7 @@ async def trip_to_city(message: Message, state: FSMContext) -> None:
     if needs_district(message.text):
         await state.update_data(to_city_base=message.text)
         await state.set_state(DriverTripCreate.to_district)
-        await message.answer("Qaysi tumanga borasiz?" if lang == "uz" else "В какой район едете?", reply_markup=district_keyboard(message.text, lang))
+        await message.answer("Қайси туманга борасиз?" if lang == "uz" else "В какой район едете?", reply_markup=district_keyboard(message.text, lang))
         return
     await state.update_data(to_city=message.text, to_city_base=message.text)
     await state.set_state(DriverTripCreate.date)
@@ -1731,7 +1833,7 @@ async def trip_to_city(message: Message, state: FSMContext) -> None:
 async def trip_to_district(message: Message, state: FSMContext) -> None:
     lang = await get_user_language(message.from_user.id)
     data = await state.get_data()
-    city = data.get("to_city_base", "Andijon")
+    city = data.get("to_city_base", "Андижон")
     to_city = place_with_district(city, message.text)
     if to_city == data.get("from_city"):
         await message.answer("Boradigan tuman ketadigan tuman bilan bir xil bo'lmasin." if lang == "uz" else "Район назначения не должен совпадать с районом отправления.")

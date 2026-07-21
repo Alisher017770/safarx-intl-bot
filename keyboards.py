@@ -5,54 +5,58 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
 UZBEKISTAN_CITIES = [
-    "Toshkent",
-    "Andijon",
-    "Farg'ona",
-    "Namangan",
-    "Samarqand",
-    "Buxoro",
-    "Xorazm",
-    "Qashqadaryo",
-    "Surxondaryo",
-    "Sirdaryo",
-    "Jizzax",
-    "Navoiy",
-    "Qoraqalpog'iston",
+    "Тошкент",
+    "Андижон",
+    "Фарғона",
+    "Наманган",
+    "Самарқанд",
+    "Бухоро",
+    "Хоразм",
+    "Қашқадарё",
+    "Сурхондарё",
+    "Сирдарё",
+    "Жиззах",
+    "Навоий",
+    "Қорақалпоғистон",
 ]
 RUSSIA_CITIES = [
-    "Moskva (Москва)",
-    "Sankt-Peterburg (Санкт-Петербург)",
-    "Qozon (Казань)",
-    "Samara (Самара)",
-    "Ufa (Уфа)",
-    "Yekaterinburg (Екатеринбург)",
-    "Tyumen (Тюмень)",
-    "Chelyabinsk (Челябинск)",
-    "Omsk (Омск)",
-    "Novosibirsk (Новосибирск)",
-    "Volgograd (Волгоград)",
-    "Krasnodar (Краснодар)",
+    "Москва",
+    "Санкт-Петербург",
+    "Казань",
+    "Самара",
+    "Уфа",
+    "Екатеринбург",
+    "Тюмень",
+    "Челябинск",
+    "Омск",
+    "Новосибирск",
+    "Волгоград",
+    "Краснодар",
 ]
 CITIES = UZBEKISTAN_CITIES + RUSSIA_CITIES
 DISTRICTS_BY_CITY = {
-    "Andijon": [
-        "Andijon shahar",
-        "Andijon tumani",
-        "Asaka",
-        "Baliqchi",
-        "Bo'ston",
-        "Buloqboshi",
-        "Izboskan",
-        "Jalaquduq",
-        "Marhamat",
-        "Oltinko'l",
-        "Paxtaobod",
-        "Qo'rg'ontepa",
-        "Shahrixon",
-        "Ulug'nor",
-        "Xo'jaobod",
-        "Xonobod",
+    "Андижон": [
+        "Андижон шаҳар",
+        "Андижон тумани",
+        "Асака",
+        "Балиқчи",
+        "Бўстон",
+        "Булоқбоши",
+        "Избоскан",
+        "Жалақудуқ",
+        "Марҳамат",
+        "Олтинкўл",
+        "Пахтаобод",
+        "Қўрғонтепа",
+        "Шаҳрихон",
+        "Улуғнор",
+        "Хўжаобод",
+        "Хонобод",
     ],
+}
+COUNTRY_BUTTONS = {
+    "uz": "🇺🇿 ЎЗБЕКИСТОН",
+    "ru": "🇷🇺 РОССИЯ",
 }
 PRICE_OPTIONS = [500000, 750000, 1000000, 1500000, 2000000]
 TIME_OPTIONS = [
@@ -200,6 +204,18 @@ def opposite_country(city: str | None) -> str | None:
     if country == "ru":
         return "uz"
     return None
+
+
+def country_code(text: str | None) -> str | None:
+    for code, label in COUNTRY_BUTTONS.items():
+        if text == label:
+            return code
+    return None
+
+
+def country_keyboard(lang: str = "uz") -> ReplyKeyboardMarkup:
+    rows = [[KeyboardButton(text=COUNTRY_BUTTONS["uz"])], [KeyboardButton(text=COUNTRY_BUTTONS["ru"])]]
+    return ReplyKeyboardMarkup(keyboard=with_back(rows, lang), resize_keyboard=True, one_time_keyboard=True)
 
 
 def city_keyboard(lang: str = "uz", country: str | None = None) -> ReplyKeyboardMarkup:

@@ -83,6 +83,7 @@ worker: python main.py
 ## Nimalar bor
 
 - Yo'lovchi buyurtma beradi.
+- Avval O'zbekiston yoki Rossiya tanlanadi, keyin faqat shu davlat shaharlari kirill yozuvida ko'rsatiladi.
 - Faqat O'zbekiston ↔ Rossiya xalqaro yo'nalishlariga ruxsat beradi.
 - Haydovchi ro'yxatdan o'tadi.
 - Admin haydovchini tasdiqlaydi.
