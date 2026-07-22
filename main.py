@@ -28,6 +28,7 @@ from keyboards import (
     admin_driver_keyboard,
     admin_driver_manage_keyboard,
     back_button,
+    assistant_keyboard,
     broadcast_target_keyboard,
     channel_order_keyboard,
     channel_trip_keyboard,
@@ -53,6 +54,7 @@ from keyboards import (
     skip_keyboard,
     subscribe_keyboard,
     time_keyboard,
+    tr_button,
     trip_select_keyboard,
     yes_no_keyboard,
 )
@@ -202,6 +204,10 @@ class AdminSearch(StatesGroup):
 
 class ComplaintFlow(StatesGroup):
     comment = State()
+
+
+class HelpAssistant(StatesGroup):
+    question = State()
 
 
 async def get_or_create_user(message: Message) -> User:
@@ -1148,6 +1154,101 @@ async def back_to_main_menu(message: Message, state: FSMContext) -> None:
         "Жараён бекор қилинди. Асосий меню:" if lang == "uz" else "Действие отменено. Главное меню:",
         reply_markup=main_menu(is_admin(message.from_user.id), lang),
     )
+
+
+def assistant_answer(question: str | None, lang: str = "uz") -> tuple[str, bool]:
+    text = (question or "").strip()
+    lowered = text.casefold()
+
+    if text == tr_button("assistant_cancel", lang) or any(word in lowered for word in ("бекор", "bekor", "отмен")):
+        return (
+            "📦 «Буюртмаларим» бўлимига киринг, керакли буюртмани очиб «Бекор қилиш» тугмасини босинг. Фақат очиқ ёки қабул қилинган буюртмани бекор қилиш мумкин."
+            if lang == "uz"
+            else "📦 Откройте раздел «Мои заказы», выберите нужный заказ и нажмите «Отменить». Отменить можно открытый или принятый заказ.",
+            False,
+        )
+    if text == tr_button("assistant_admin", lang) or any(word in lowered for word in ("админ", "admin", "оператор", "шикоят", "жалоб")):
+        return (
+            "☎️ Қуйидаги тугма орқали админ билан боғланишингиз мумкин. Муаммони қисқа ва аниқ ёзинг."
+            if lang == "uz"
+            else "☎️ Свяжитесь с администратором по кнопке ниже. Кратко опишите проблему.",
+            True,
+        )
+    if text == tr_button("assistant_location", lang) or any(word in lowered for word in ("локац", "lokats", "геолока", "местополож")):
+        return (
+            "📍 Буюртма пайтида «Локацияни юбориш» тугмасини босинг ва Telegram’га жойлашувни юборишга рухсат беринг. Оддий манзил матни ўрнига аниқ GPS нуқта керак."
+            if lang == "uz"
+            else "📍 Во время заказа нажмите «Отправить локацию» и разрешите Telegram доступ к геопозиции. Нужна точная GPS-точка, а не адрес текстом.",
+            False,
+        )
+    if text == tr_button("assistant_channel", lang) or any(word in lowered for word in ("канал", "kanal", "обуна", "подпис")):
+        return (
+            f"📢 {config.channel_id or 'SafarX International канали'}да янги ҳайдовчи йўналишлари ва очиқ буюртмалар чиқади. Ботдан фойдаланиш учун каналга аъзо бўлиб, «Текшириш» тугмасини босинг."
+            if lang == "uz"
+            else f"📢 В канале {config.channel_id or 'SafarX International'} публикуются новые маршруты и открытые заказы. Подпишитесь и нажмите «Проверить» в боте.",
+            False,
+        )
+    if text == tr_button("assistant_search", lang) or any(word in lowered for word in ("топиш", "topish", "қидир", "qidir", "найти", "поиск", "мос ҳайдовчи", "mos haydovchi")):
+        return (
+            "🔍 Аввал «Йўловчиман» орқали буюртма қолдиринг. Бот сана, йўналиш, жой ва талабларга мос ҳайдовчиларни кўрсатади. Каналдаги ҳайдовчи эълонидан ҳам тўғридан-тўғри танлаш мумкин."
+            if lang == "uz"
+            else "🔍 Сначала оставьте заказ через «Я пассажир». Бот покажет водителей по дате, маршруту, местам и условиям. Водителя также можно выбрать из объявления в канале.",
+            False,
+        )
+    if text == tr_button("assistant_driver", lang) or any(word in lowered for word in ("ҳайдовчи бўл", "haydovchi bo", "стать водител", "регистрац", "рўйхат")):
+        return (
+            "🚘 Асосий менюдан «Ҳайдовчиман»ни босинг. Телефон, шахсий ва машина маълумотларини киритиб, сўралган расмларни юборинг. Админ тасдиқлагандан кейин йўналиш жойлай оласиз."
+            if lang == "uz"
+            else "🚘 Нажмите «Я водитель», укажите телефон и данные автомобиля, затем отправьте запрошенные фотографии. После подтверждения админом можно размещать маршруты.",
+            False,
+        )
+    if text == tr_button("assistant_order", lang) or any(word in lowered for word in ("буюртма", "buyurtma", "заказ", "йўловчи", "yo'lovchi", "пассажир")):
+        return (
+            "🚕 Асосий менюдан «Йўловчиман»ни босинг. Қаердан ва қаерга кетишингиз, сана, йўловчилар сони, локация ва талабларни киритинг. Аниқ вақт ҳайдовчи билан келишилади."
+            if lang == "uz"
+            else "🚕 Нажмите «Я пассажир», укажите маршрут, дату, число пассажиров, локацию и условия. Точное время согласовывается с водителем.",
+            False,
+        )
+    return (
+        "🤖 Саволни тушунмадим. Қуйидаги мавзулардан бирини танланг ёки админга ёзинг."
+        if lang == "uz"
+        else "🤖 Я не понял вопрос. Выберите одну из тем ниже или напишите администратору.",
+        True,
+    )
+
+
+@router.message(F.text.in_({"🤖 Ёрдамчи", "🤖 Помощник"}))
+async def assistant_start(message: Message, state: FSMContext) -> None:
+    lang = await get_user_language(message.from_user.id)
+    await state.clear()
+    await state.update_data(lang=lang)
+    await state.set_state(HelpAssistant.question)
+    await message.answer(
+        "🤖 Мен SafarX ёрдамчисиман. Мавзуни танланг ёки саволингизни ёзинг:"
+        if lang == "uz"
+        else "🤖 Я помощник SafarX. Выберите тему или напишите вопрос:",
+        reply_markup=assistant_keyboard(lang),
+    )
+
+
+@router.message(HelpAssistant.question)
+async def assistant_question(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    lang = data.get("lang") or await get_user_language(message.from_user.id)
+    if message.text == back_button(lang):
+        await state.clear()
+        await message.answer(
+            "Асосий меню:" if lang == "uz" else "Главное меню:",
+            reply_markup=main_menu(is_admin(message.from_user.id), lang),
+        )
+        return
+    answer, show_admin = assistant_answer(message.text, lang)
+    await message.answer(answer, reply_markup=assistant_keyboard(lang))
+    if show_admin:
+        await message.answer(
+            "Админлар:" if lang == "uz" else "Администраторы:",
+            reply_markup=admin_contacts_keyboard(config.admin_ids, lang),
+        )
 
 
 @router.message(F.text == "Йўловчиман")
