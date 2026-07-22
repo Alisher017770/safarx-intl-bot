@@ -17,6 +17,7 @@ from keyboards import (
     admin_driver_keyboard,
     admin_driver_manage_keyboard,
     admin_order_keyboard,
+    assistant_keyboard,
     complaint_reason_keyboard,
     completion_confirmation_keyboard,
     date_keyboard,
@@ -214,6 +215,22 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("⬅️ Орқага", keyboard_texts(order_type_keyboard("uz")))
         self.assertIn("⬅️ Назад", keyboard_texts(order_type_keyboard("ru")))
         self.assertEqual(["Да", "Нет", "⬅️ Назад"], keyboard_texts(yes_no_keyboard("ru")))
+
+    def test_free_assistant_is_visible_and_answers_every_topic(self):
+        for language, assistant_label in (("uz", "🤖 Ёрдамчи"), ("ru", "🤖 Помощник")):
+            self.assertIn(assistant_label, keyboard_texts(main_menu(False, language)))
+            self.assertIn(assistant_label, keyboard_texts(main_menu(True, language)))
+            topics = keyboard_texts(assistant_keyboard(language))[:-1]
+            self.assertEqual(7, len(topics))
+            for topic in topics:
+                answer, _show_admin = main.assistant_answer(topic, language)
+                self.assertNotIn("тушунмадим", answer.casefold(), topic)
+                self.assertNotIn("не понял", answer.casefold(), topic)
+
+    def test_free_assistant_routes_unknown_question_to_admin(self):
+        answer, show_admin = main.assistant_answer("mutlaqo noma'lum savol", "uz")
+        self.assertTrue(show_admin)
+        self.assertIn("тушунмадим", answer.casefold())
 
     async def test_passenger_route_skips_district_steps(self):
         with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
