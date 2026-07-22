@@ -249,6 +249,38 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
         _answer, show_admin = main.assistant_answer("admin bilan gaplashaman", "uz")
         self.assertTrue(show_admin)
 
+    def test_assistant_answers_include_relevant_action_buttons(self):
+        expected_actions = {
+            "🚕 Буюртма бериш": "🚕 Йўловчиман",
+            "🚘 Ҳайдовчи бўлиш": "🚘 Ҳайдовчиман",
+            "🔍 Ҳайдовчи топиш": "🚕 Йўловчиман",
+            "❌ Буюртмани бекор қилиш": "📦 Буюртмаларим",
+            "📍 Локация юбориш": "🚕 Йўловчиман",
+        }
+        for question, expected_button in expected_actions.items():
+            answer, _show_admin = main.assistant_answer(question, "uz")
+            markup = main.assistant_reply_markup(answer, "uz")
+            self.assertIn(expected_button, keyboard_texts(markup), question)
+
+        parcel_answer, _ = main.assistant_answer("pochta jo'natmoqchiman", "uz")
+        self.assertIn("📦 Почта/Буюм", keyboard_texts(main.assistant_reply_markup(parcel_answer, "uz")))
+
+        for question in ("kanal haqida", "tilni o'zgartirish", "admin kerak"):
+            answer, _show_admin = main.assistant_answer(question, "uz")
+            markup = main.assistant_reply_markup(answer, "uz")
+            self.assertTrue(markup.inline_keyboard, question)
+
+    async def test_assistant_action_starts_parcel_flow(self):
+        state = FakeState({"lang": "uz"})
+        message = SimpleNamespace(
+            text="📦 Почта/Буюм",
+            from_user=SimpleNamespace(id=1),
+            answer=AsyncMock(),
+        )
+        with patch.object(main, "parcel_start", new=AsyncMock()) as parcel_start:
+            await main.assistant_question(message, state)
+            parcel_start.assert_awaited_once_with(message, state)
+
     async def test_passenger_route_skips_district_steps(self):
         with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
             state = FakeState({"lang": "uz", "from_country": "uz"})
