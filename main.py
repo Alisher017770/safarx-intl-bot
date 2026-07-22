@@ -14,7 +14,7 @@ from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, true, update
 
 import database
 from config import load_config
@@ -47,7 +47,6 @@ from keyboards import (
     passenger_order_keyboard,
     order_type_keyboard,
     opposite_country,
-    passenger_time_keyboard,
     phone_keyboard,
     price_keyboard,
     rating_keyboard,
@@ -62,6 +61,7 @@ from models import Complaint, Driver, DriverPhoto, DriverTrip, Order, OrderLocat
 
 router = Router()
 config = load_config()
+NEGOTIABLE_TIME = "Келишилади"
 
 
 class SubscriptionMiddleware(BaseMiddleware):
@@ -418,6 +418,8 @@ def intro_text(lang: str | None = None) -> str:
 
 
 def time_match_condition(order_time: str):
+    if order_time == NEGOTIABLE_TIME:
+        return true()
     return or_(
         DriverTrip.time == order_time,
         DriverTrip.time == "🕐 Мижоз вақти",
@@ -428,6 +430,12 @@ def time_match_condition(order_time: str):
         DriverTrip.time == "⚡ Srochniy",
         order_time in {"⚡ Шошилинч", "⚡ Срочно", "⚡ Srochniy"},
     )
+
+
+def order_time_label(order_time: str, lang: str = "uz") -> str:
+    if order_time == NEGOTIABLE_TIME:
+        return "Ҳайдовчи билан келишилади" if lang == "uz" else "По договорённости с водителем"
+    return order_time
 
 
 def format_order_for_driver(order: Order, location: OrderLocation | None = None) -> str:
@@ -443,7 +451,7 @@ def format_order_for_driver(order: Order, location: OrderLocation | None = None)
         f"{female_line}"
         f"🛣 Йўналиш: <b>{order.from_city} → {order.to_city}</b>\n"
         f"📅 Сана: <b>{order.date}</b>\n"
-        f"🕘 Вақт: <b>{order.time}</b>\n"
+        f"🕘 Вақт: <b>{order_time_label(order.time)}</b>\n"
         f"{pax}"
         f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>\n"
@@ -464,7 +472,7 @@ def format_order_for_channel(order: Order) -> str:
         f"{female_line}"
         f"🛣 <b>{order.from_city}  →  {order.to_city}</b>\n\n"
         f"📅 Сана: <b>{order.date}</b>\n"
-        f"🕘 Вақт: <b>{order.time}</b>\n"
+        f"🕘 Вақт: <b>{order_time_label(order.time)}</b>\n"
         f"{pax_line}"
         f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>\n\n"
@@ -1023,17 +1031,13 @@ async def back_one_step(message: Message, state: FSMContext) -> None:
         await state.set_state(PassengerOrder.location)
         await message.answer("Аниқ олиб кетиш локациянгизни қайта юборинг:" if lang == "uz" else "Повторно отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
         return
-    if current == PassengerOrder.time.state:
+    if current == PassengerOrder.passengers_count.state:
         if data.get("prefill_trip_id"):
             await state.set_state(PassengerOrder.location)
-            await message.answer("Аниқ олиб кетиш локациянгизни юборинг:" if lang == "uz" else "Отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
+            await message.answer("Аниқ олиб кетиш локациянгизни қайта юборинг:" if lang == "uz" else "Повторно отправьте точную локацию посадки:", reply_markup=location_keyboard(lang))
         else:
             await state.set_state(PassengerOrder.date)
             await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
-        return
-    if current == PassengerOrder.passengers_count.state:
-        await state.set_state(PassengerOrder.time)
-        await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
         return
     if current == PassengerOrder.has_female_passenger.state:
         await state.set_state(PassengerOrder.passengers_count)
@@ -1041,8 +1045,8 @@ async def back_one_step(message: Message, state: FSMContext) -> None:
         return
     if current == PassengerOrder.roof_luggage.state:
         if data.get("order_type") == "parcel":
-            await state.set_state(PassengerOrder.time)
-            await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
+            await state.set_state(PassengerOrder.date)
+            await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
         else:
             await state.set_state(PassengerOrder.has_female_passenger)
             await message.answer("Йўловчилар орасида аёл киши борми?" if lang == "uz" else "Есть ли среди пассажиров женщина?", reply_markup=yes_no_keyboard(lang))
@@ -1345,11 +1349,8 @@ async def passenger_location(message: Message, state: FSMContext) -> None:
         longitude=message.location.longitude,
     )
     if data.get("prefill_trip_id"):
-        await state.set_state(PassengerOrder.time)
-        await message.answer(
-            "Соат нечида кетмоқчисиз?" if lang == "uz" else "Во сколько вы хотите выехать?",
-            reply_markup=passenger_time_keyboard(lang),
-        )
+        await state.set_state(PassengerOrder.passengers_count)
+        await message.answer("Нечта йўловчи?" if lang == "uz" else "Сколько пассажиров?")
         return
     await state.set_state(PassengerOrder.date)
     await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
@@ -1369,25 +1370,7 @@ async def passenger_date(message: Message, state: FSMContext) -> None:
             reply_markup=date_keyboard(lang),
         )
         return
-    await state.update_data(date=date_value)
-    await state.set_state(PassengerOrder.time)
-    await message.answer("Соат нечида кетасиз?" if lang == "uz" else "Во сколько выезжаете?", reply_markup=passenger_time_keyboard(lang))
-
-
-@router.message(PassengerOrder.time)
-async def passenger_time(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    lang = data.get("lang", await get_user_language(message.from_user.id))
-    time_value = normalize_time_choice(message.text)
-    if not time_value or time_value.startswith("🕐"):
-        await message.answer(
-            "Вақтни тугмадан танланг ёки HH:MM форматида киритинг."
-            if lang == "uz"
-            else "Выберите время кнопкой или введите в формате ЧЧ:ММ.",
-            reply_markup=passenger_time_keyboard(lang),
-        )
-        return
-    await state.update_data(time=time_value)
+    await state.update_data(date=date_value, time=NEGOTIABLE_TIME)
     order_type = data.get("order_type", "passenger")
     if order_type == "parcel":
         await state.update_data(passengers_count=0)
@@ -1555,7 +1538,7 @@ async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> No
                 )
                 return
 
-            driver_text = "🕐 <b>Мижоз вақти бўйича янги сўров</b>\n\n" + format_order_for_driver(order, location)
+            driver_text = "🚕 <b>Танланган йўналиш учун янги сўров</b>\n\n" + format_order_for_driver(order, location)
             sent_message = await bot.send_message(
                 selected_driver_user.telegram_id,
                 driver_text,
@@ -1577,9 +1560,9 @@ async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> No
             )
             await message.answer(
                 (
-                    f"Сўровингиз ҳайдовчига юборилди. Ҳайдовчи {order.time} вақтини тасдиқлашини кутинг."
+                    "Сўровингиз ҳайдовчига юборилди. Жавобини кутинг."
                     if lang == "uz"
-                    else f"Ваш запрос отправлен водителю. Ожидайте подтверждения времени {order.time}."
+                    else "Ваш запрос отправлен водителю. Ожидайте ответа."
                 ),
                 reply_markup=main_menu(is_admin(message.from_user.id), lang),
             )
@@ -2296,6 +2279,7 @@ async def trip_comment(message: Message, state: FSMContext, bot: Bot) -> None:
             .where(Order.date == trip.date)
             .where(or_(
                 Order.time == trip.time,
+                Order.time == NEGOTIABLE_TIME,
                 Order.time.in_(["⚡ Шошилинч", "⚡ Срочно", "⚡ Srochniy"]),
                 trip.time in ["⚡ Шошилинч", "⚡ Срочно", "🕐 Мижоз вақти", "🕐 Время клиента", "⚡ Srochniy", "🕐 Klient vaqti"],
             ))
@@ -2460,6 +2444,7 @@ async def passenger_select_trip(callback: CallbackQuery, bot: Bot, state: FSMCon
             .where(Order.status == "searching_driver")
             .where(Order.from_city == trip.from_city)
             .where(Order.to_city == trip.to_city)
+            .where(Order.date == trip.date)
             .where(Order.passengers_count <= trip.available_seats)
             .order_by(Order.id.desc())
             .limit(1)
@@ -2505,10 +2490,12 @@ async def passenger_select_trip(callback: CallbackQuery, bot: Bot, state: FSMCon
 
         location_result = await session.execute(select(OrderLocation).where(OrderLocation.order_id == order.id))
         location = location_result.scalar_one_or_none()
+        order.date = trip.date
+        order.time = trip.time
         if trip.time in {"🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"}:
             order.driver_id = driver.id
             await session.commit()
-            request_text = "🕐 <b>Мижоз вақти бўйича янги сўров</b>\n\n" + format_order_for_driver(order, location)
+            request_text = "🚕 <b>Танланган йўналиш учун янги сўров</b>\n\n" + format_order_for_driver(order, location)
             sent_message = await bot.send_message(
                 driver_user.telegram_id,
                 request_text,
@@ -2531,9 +2518,9 @@ async def passenger_select_trip(callback: CallbackQuery, bot: Bot, state: FSMCon
                 )
             await callback.message.answer(
                 (
-                    f"Сўровингиз ҳайдовчига юборилди. Ҳайдовчи {order.time} вақтини тасдиқлашини кутинг."
+                    "Сўровингиз ҳайдовчига юборилди. Аниқ вақтни ҳайдовчи билан келишиб олинг."
                     if lang == "uz"
-                    else f"Ваш запрос отправлен водителю. Ожидайте подтверждения времени {order.time}."
+                    else "Ваш запрос отправлен водителю. Согласуйте точное время с водителем."
                 )
             )
             await callback.answer("Сўров ҳайдовчига юборилди" if lang == "uz" else "Запрос отправлен водителю")
@@ -2566,7 +2553,7 @@ async def passenger_select_trip(callback: CallbackQuery, bot: Bot, state: FSMCon
         "✅ <b>Йўловчи сизни танлади!</b>\n\n"
         f"👤 Йўловчи: <b>{passenger.full_name}</b>\n"
         f"🛣 Йўналиш: <b>{order.from_city} → {order.to_city}</b>\n"
-        f"📅 Сана/вақт: <b>{order.date} {order.time}</b>\n"
+        f"📅 Сана/вақт: <b>{order.date} {order_time_label(order.time)}</b>\n"
         f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>"
     )
@@ -2585,7 +2572,7 @@ async def passenger_select_trip(callback: CallbackQuery, bot: Bot, state: FSMCon
             "✅ <b>Пассажир выбрал вас!</b>\n\n"
             f"👤 Пассажир: <b>{passenger.full_name}</b>\n"
             f"🛣 Маршрут: <b>{order.from_city} → {order.to_city}</b>\n"
-            f"📅 Дата/время: <b>{order.date} {order.time}</b>\n"
+            f"📅 Дата/время: <b>{order.date} {order_time_label(order.time, 'ru')}</b>\n"
             f"👥 Пассажиров: <b>{order.passengers_count}</b>\n"
             f"🧳 Нужен багажник: <b>{choice_label(order.roof_luggage, 'ru')}</b>"
         )
@@ -2851,8 +2838,10 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
             )
             return
         if trip:
-            if trip.time in {"🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"}:
+            if trip.time in {"🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"} and order.time != NEGOTIABLE_TIME:
                 trip.time = order.time
+            elif order.time == NEGOTIABLE_TIME and trip.time not in {"🕐 Мижоз вақти", "🕐 Время клиента", "🕐 Klient vaqti"}:
+                order.time = trip.time
             trip.available_seats -= order.passengers_count
             if trip.available_seats == 0:
                 trip.status = "full"
@@ -2879,7 +2868,7 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
         "✅ <b>Буюртмани қабул қилдингиз!</b>\n\n"
         f"👤 Йўловчи: <b>{passenger.full_name}</b>\n"
         f"🛣 Йўналиш: <b>{order.from_city} → {order.to_city}</b>\n"
-        f"📅 Сана/вақт: <b>{order.date} {order.time}</b>\n"
+        f"📅 Сана/вақт: <b>{order.date} {order_time_label(order.time)}</b>\n"
         f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>"
     )
@@ -2898,7 +2887,7 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
             "✅ <b>Вы приняли заказ!</b>\n\n"
             f"👤 Пассажир: <b>{passenger.full_name}</b>\n"
             f"🛣 Маршрут: <b>{order.from_city} → {order.to_city}</b>\n"
-            f"📅 Дата/время: <b>{order.date} {order.time}</b>\n"
+            f"📅 Дата/время: <b>{order.date} {order_time_label(order.time, 'ru')}</b>\n"
             f"👥 Пассажиров: <b>{order.passengers_count}</b>\n"
             f"🧳 Нужен багажник: <b>{choice_label(order.roof_luggage, 'ru')}</b>"
         )
@@ -3085,7 +3074,7 @@ async def submit_complaint(message: Message, state: FSMContext, bot: Bot) -> Non
         f"⚠️ <b>Янги шикоят #{complaint.id}</b>\n\n"
         f"🧾 Буюртма: #{order.id}\n"
         f"🛣 Йўналиш: {order.from_city} → {order.to_city}\n"
-        f"📅 Сана/вақт: {order.date} {order.time}\n\n"
+        f"📅 Сана/вақт: {order.date} {order_time_label(order.time)}\n\n"
         f"👤 Йўловчи: {passenger.full_name or '-'}\n"
         f"📞 Йўловчи телефони: {passenger.phone or '-'}\n\n"
         f"🚘 Ҳайдовчи: {driver_user.full_name or '-'}\n"
@@ -3149,7 +3138,7 @@ async def matching_orders_for_driver(message: Message) -> None:
     now = datetime.now(tz)
     now_date = now.date().isoformat()
     now_time = now.strftime("%H:%M")
-    flexible_times = ["⚡ Шошилинч", "⚡ Срочно", "🕐 Мижоз вақти", "🕐 Время клиента", "⚡ Srochniy", "🕐 Klient vaqti"]
+    flexible_times = ["⚡ Шошилинч", "⚡ Срочно", "🕐 Мижоз вақти", "🕐 Время клиента", "⚡ Srochniy", "🕐 Klient vaqti", NEGOTIABLE_TIME]
     async with database.SessionLocal() as session:
         driver_result = await session.execute(
             select(Driver, User)
@@ -3269,7 +3258,7 @@ async def my_orders(message: Message) -> None:
     for order in orders:
         text = (
             f"#{order.id}: {order.from_city} -> {order.to_city}, "
-            f"{order.date} {order.time}, {'ҳолат' if lang == 'uz' else 'статус'}: {status_label(order.status, lang)}\n"
+            f"{order.date} {order_time_label(order.time, lang)}, {'ҳолат' if lang == 'uz' else 'статус'}: {status_label(order.status, lang)}\n"
         )
         keyboard = (
             passenger_order_keyboard(order.id, lang)
@@ -3990,7 +3979,7 @@ async def admin_open_orders(message: Message) -> None:
     for order, passenger in rows:
         text = (
             f"#{order.id} | {order.from_city} → {order.to_city}\n"
-            f"{order.date} {order.time}, {order.passengers_count} "
+            f"{order.date} {order_time_label(order.time, lang)}, {order.passengers_count} "
             f"{'киши' if lang == 'uz' else 'пасс.'}\n"
             f"{'Йўловчи' if lang == 'uz' else 'Пассажир'}: "
             f"{passenger.full_name or '-'} | {passenger.phone or '-'}"

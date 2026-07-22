@@ -232,6 +232,43 @@ class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("Москва", state.data["to_city"])
             self.assertEqual(main.PassengerOrder.location, state.state)
 
+    async def test_passenger_order_skips_time_step(self):
+        date_label = keyboard_texts(date_keyboard("uz"))[0]
+        state = FakeState({"lang": "uz", "order_type": "passenger"})
+        message = SimpleNamespace(
+            text=date_label,
+            from_user=SimpleNamespace(id=1),
+            answer=AsyncMock(),
+        )
+        with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
+            await main.passenger_date(message, state)
+        self.assertEqual(main.NEGOTIABLE_TIME, state.data["time"])
+        self.assertEqual(main.PassengerOrder.passengers_count, state.state)
+        self.assertIn("Нечта йўловчи", message.answer.await_args.args[0])
+
+    async def test_selected_trip_uses_prefilled_time_without_asking_again(self):
+        state = FakeState({
+            "lang": "uz",
+            "prefill_trip_id": 9,
+            "time": "08:30",
+        })
+        message = SimpleNamespace(
+            location=SimpleNamespace(latitude=41.3, longitude=69.2),
+            from_user=SimpleNamespace(id=1),
+            answer=AsyncMock(),
+        )
+        with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
+            await main.passenger_location(message, state)
+        self.assertEqual("08:30", state.data["time"])
+        self.assertEqual(main.PassengerOrder.passengers_count, state.state)
+
+    def test_negotiable_time_matches_all_driver_times(self):
+        self.assertEqual("true", str(main.time_match_condition(main.NEGOTIABLE_TIME)))
+        self.assertEqual(
+            "Ҳайдовчи билан келишилади",
+            main.order_time_label(main.NEGOTIABLE_TIME),
+        )
+
     async def test_driver_route_skips_district_steps(self):
         with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
             state = FakeState({"lang": "uz", "from_country": "uz"})
