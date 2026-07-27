@@ -67,6 +67,7 @@ router = Router()
 config = load_config()
 PRIMARY_ADMIN_ID = config.admin_ids[0] if config.admin_ids else None
 NEGOTIABLE_TIME = "Келишилади"
+PARCEL_PRICE_PER_KG_RUB = 200
 
 
 class SubscriptionMiddleware(BaseMiddleware):
@@ -162,6 +163,7 @@ class PassengerOrder(StatesGroup):
     date = State()
     time = State()
     passengers_count = State()
+    parcel_weight = State()
     has_female_passenger = State()
     roof_luggage = State()
     max_price = State()
@@ -454,6 +456,22 @@ def clean_int(text: str) -> int | None:
     return int(digits) if digits else None
 
 
+def clean_weight(text: str | None) -> float | None:
+    if not text:
+        return None
+    normalized = text.lower().replace("кг", "").replace("kg", "").replace(",", ".").strip()
+    try:
+        return float(normalized)
+    except ValueError:
+        return None
+
+
+def format_weight(weight: float | None) -> str:
+    if weight is None:
+        return "-"
+    return f"{weight:g}"
+
+
 def parse_date_choice(text: str | None) -> str | None:
     if not text:
         return None
@@ -542,8 +560,15 @@ def format_order_for_driver(order: Order, location: OrderLocation | None = None)
     location_text = ""
     if location:
         location_text = f"\n📍 Локация: {maps_link(location.latitude, location.longitude)}"
-    type_line = "📦 <b>Почта/буюм юбориш</b>\n" if getattr(order, "order_type", "passenger") == "parcel" else ""
-    pax = f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n" if getattr(order, "order_type", "passenger") != "parcel" else ""
+    is_parcel = getattr(order, "order_type", "passenger") == "parcel"
+    type_line = "📦 <b>Почта/буюм юбориш</b>\n" if is_parcel else ""
+    pax = f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n" if not is_parcel else ""
+    price_line = (
+        f"⚖️ Оғирлиги: <b>{format_weight(order.parcel_weight_kg)} кг</b>\n"
+        f"💰 Почта нархи: <b>{order.parcel_price_rub} рубль</b> (1 кг = {PARCEL_PRICE_PER_KG_RUB} рубль)\n"
+        if is_parcel
+        else f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
+    )
     female_line = "👩 <b>Аёл йўловчи бор</b>\n" if getattr(order, "has_female_passenger", False) else ""
     return (
         f"🧾 <b>Буюртма #{order.id}</b>\n\n"
@@ -553,7 +578,7 @@ def format_order_for_driver(order: Order, location: OrderLocation | None = None)
         f"📅 Сана: <b>{order.date}</b>\n"
         f"🕘 Вақт: <b>{order_time_label(order.time)}</b>\n"
         f"{pax}"
-        f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
+        f"{price_line}"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>\n"
         f"💬 Изоҳ: <b>{order.comment or '-'}</b>"
         f"{location_text}"
@@ -564,6 +589,12 @@ def format_order_for_channel(order: Order) -> str:
     is_parcel = getattr(order, "order_type", "passenger") == "parcel"
     type_line = "📦 <b>Почта/буюм юбориш</b>\n\n" if is_parcel else ""
     pax_line = f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n" if not is_parcel else ""
+    price_line = (
+        f"⚖️ Оғирлиги: <b>{format_weight(order.parcel_weight_kg)} кг</b>\n"
+        f"💰 Почта нархи: <b>{order.parcel_price_rub} рубль</b> (1 кг = {PARCEL_PRICE_PER_KG_RUB} рубль)\n"
+        if is_parcel
+        else f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
+    )
     female_line = "👩 <b>Аёл йўловчи бор</b>\n" if getattr(order, "has_female_passenger", False) else ""
     order_title = "Почта буюртмаси" if is_parcel else "Йўловчи буюртмаси"
     return (
@@ -574,7 +605,7 @@ def format_order_for_channel(order: Order) -> str:
         f"📅 Сана: <b>{order.date}</b>\n"
         f"🕘 Вақт: <b>{order_time_label(order.time)}</b>\n"
         f"{pax_line}"
-        f"💰 Макс нарх: <b>{order.price_per_person or 'Фарқи ёқ'}</b>\n"
+        f"{price_line}"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>\n\n"
         f"👇 Қабул қилиш учун тугмани босинг"
     )
@@ -1143,10 +1174,18 @@ async def back_one_step(message: Message, state: FSMContext) -> None:
         await state.set_state(PassengerOrder.passengers_count)
         await message.answer("Нечта йўловчи?" if lang == "uz" else "Сколько пассажиров?")
         return
+    if current == PassengerOrder.parcel_weight.state:
+        await state.set_state(PassengerOrder.date)
+        await message.answer("Қайси сана жўнатилади?" if lang == "uz" else "На какую дату отправляется посылка?", reply_markup=date_keyboard(lang))
+        return
     if current == PassengerOrder.roof_luggage.state:
         if data.get("order_type") == "parcel":
-            await state.set_state(PassengerOrder.date)
-            await message.answer("Қайси сана кетасиз?" if lang == "uz" else "На какую дату поездка?", reply_markup=date_keyboard(lang))
+            await state.set_state(PassengerOrder.parcel_weight)
+            await message.answer(
+                f"Почта оғирлигини килограммда киритинг. 1 кг = {PARCEL_PRICE_PER_KG_RUB} рубль."
+                if lang == "uz"
+                else f"Введите вес посылки в килограммах. 1 кг = {PARCEL_PRICE_PER_KG_RUB} рублей."
+            )
         else:
             await state.set_state(PassengerOrder.has_female_passenger)
             await message.answer("Йўловчилар орасида аёл киши борми?" if lang == "uz" else "Есть ли среди пассажиров женщина?", reply_markup=yes_no_keyboard(lang))
@@ -1157,6 +1196,9 @@ async def back_one_step(message: Message, state: FSMContext) -> None:
         return
     if current == PassengerOrder.comment.state:
         if data.get("prefill_trip_id"):
+            await state.set_state(PassengerOrder.roof_luggage)
+            await message.answer("Том багаж керакми?" if lang == "uz" else "Нужен багажник на крыше?", reply_markup=yes_no_keyboard(lang))
+        elif data.get("order_type") == "parcel":
             await state.set_state(PassengerOrder.roof_luggage)
             await message.answer("Том багаж керакми?" if lang == "uz" else "Нужен багажник на крыше?", reply_markup=yes_no_keyboard(lang))
         else:
@@ -1649,10 +1691,11 @@ async def passenger_date(message: Message, state: FSMContext) -> None:
     order_type = data.get("order_type", "passenger")
     if order_type == "parcel":
         await state.update_data(passengers_count=0)
-        await state.set_state(PassengerOrder.roof_luggage)
+        await state.set_state(PassengerOrder.parcel_weight)
         await message.answer(
-            "Том багаж керакми? (Катта буюмлар учун)" if lang == "uz" else "Нужен багажник на крыше?",
-            reply_markup=yes_no_keyboard(lang),
+            f"Почта оғирлигини килограммда киритинг. 1 кг = {PARCEL_PRICE_PER_KG_RUB} рубль."
+            if lang == "uz"
+            else f"Введите вес посылки в килограммах. 1 кг = {PARCEL_PRICE_PER_KG_RUB} рублей.",
         )
         return
     await state.set_state(PassengerOrder.passengers_count)
@@ -1690,6 +1733,33 @@ async def passenger_female_flag(message: Message, state: FSMContext) -> None:
     await message.answer("Том багаж керакми?" if lang == "uz" else "Нужен багажник на крыше?", reply_markup=yes_no_keyboard(lang))
 
 
+@router.message(PassengerOrder.parcel_weight)
+async def passenger_parcel_weight(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    lang = data.get("lang", await get_user_language(message.from_user.id))
+    weight = clean_weight(message.text)
+    if weight is None or weight < 0.1 or weight > 100:
+        await message.answer(
+            "Оғирликни 0,1 кг дан 100 кг гача рақам билан киритинг. Масалан: 2,5"
+            if lang == "uz"
+            else "Введите вес числом от 0,1 до 100 кг. Например: 2,5"
+        )
+        return
+    parcel_price_rub = round(weight * PARCEL_PRICE_PER_KG_RUB)
+    await state.update_data(parcel_weight_kg=weight, parcel_price_rub=parcel_price_rub)
+    await state.set_state(PassengerOrder.roof_luggage)
+    await message.answer(
+        (
+            f"Ҳисоб: <b>{format_weight(weight)} кг × {PARCEL_PRICE_PER_KG_RUB} рубль = {parcel_price_rub} рубль</b>\n\n"
+            "Том багаж керакми? (Катта буюмлар учун)"
+            if lang == "uz"
+            else f"Расчёт: <b>{format_weight(weight)} кг × {PARCEL_PRICE_PER_KG_RUB} рублей = {parcel_price_rub} рублей</b>\n\nНужен багажник на крыше?"
+        ),
+        reply_markup=yes_no_keyboard(lang),
+        parse_mode="HTML",
+    )
+
+
 @router.message(PassengerOrder.roof_luggage)
 async def passenger_roof_luggage(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
@@ -1699,6 +1769,11 @@ async def passenger_roof_luggage(message: Message, state: FSMContext) -> None:
         return
     await state.update_data(roof_luggage="Ҳа" if is_yes(message.text) else "Йўқ")
     if data.get("prefill_trip_id"):
+        await state.update_data(max_price=None)
+        await state.set_state(PassengerOrder.comment)
+        await message.answer("Қўшимча изоҳ борми?" if lang == "uz" else "Есть дополнительный комментарий?", reply_markup=skip_keyboard(lang))
+        return
+    if data.get("order_type") == "parcel":
         await state.update_data(max_price=None)
         await state.set_state(PassengerOrder.comment)
         await message.answer("Қўшимча изоҳ борми?" if lang == "uz" else "Есть дополнительный комментарий?", reply_markup=skip_keyboard(lang))
@@ -1768,6 +1843,8 @@ async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> No
             roof_luggage=data["roof_luggage"],
             comment=comment,
             order_type=data.get("order_type", "passenger"),
+            parcel_weight_kg=data.get("parcel_weight_kg"),
+            parcel_price_rub=data.get("parcel_price_rub"),
             has_female_passenger=data.get("has_female_passenger", False),
         )
         session.add(order)
@@ -1899,7 +1976,17 @@ async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> No
         )
 
     await state.clear()
-    if passenger_matched:
+    if order.order_type == "parcel" and matched:
+        await message.answer(
+            (
+                f"Почта буюртмангиз {len(matched)} та мос ҳайдовчига юборилди.\n"
+                f"Ҳисобланган нарх: {format_weight(order.parcel_weight_kg)} кг × {PARCEL_PRICE_PER_KG_RUB} рубль = {order.parcel_price_rub} рубль."
+                if lang == "uz"
+                else f"Заказ на посылку отправлен подходящим водителям: {len(matched)}.\n"
+                     f"Расчётная цена: {format_weight(order.parcel_weight_kg)} кг × {PARCEL_PRICE_PER_KG_RUB} рублей = {order.parcel_price_rub} рублей."
+            )
+        )
+    elif passenger_matched:
         await message.answer(
             f"{len(passenger_matched)} та нархингизга мос ҳайдовчи топилди. Ўзингизга маъқулини танланг:"
             if lang == "uz"
@@ -1911,13 +1998,21 @@ async def passenger_comment(message: Message, state: FSMContext, bot: Bot) -> No
         await publish_order_to_channel(bot, order.id)
         await message.answer(
             (
-                "Буюртмангиз ҳайдовчиларга юборилди.\n"
-                "Ҳозирча сиз танлаган максимал нархга мос ҳайдовчи топилмади. "
-                "Эълонингиз тезроқ ҳайдовчига етиши учун каналга ҳам жойлаштирилди."
+                (
+                    "Ҳозирча почтангизга мос ҳайдовчи топилмади. Эълон каналга жойлаштирилди."
+                    if order.order_type == "parcel"
+                    else "Буюртмангиз ҳайдовчиларга юборилди.\n"
+                         "Ҳозирча сиз танлаган максимал нархга мос ҳайдовчи топилмади. "
+                         "Эълонингиз тезроқ ҳайдовчига етиши учун каналга ҳам жойлаштирилди."
+                )
                 if lang == "uz"
-                else "Ваш заказ отправлен водителям.\n"
-                "Пока не найден водитель по указанной максимальной цене. "
-                "Для ускорения поиска объявление также размещено в канале."
+                else (
+                    "Пока не найден подходящий водитель для посылки. Объявление размещено в канале."
+                    if order.order_type == "parcel"
+                    else "Ваш заказ отправлен водителям.\n"
+                         "Пока не найден водитель по указанной максимальной цене. "
+                         "Для ускорения поиска объявление также размещено в канале."
+                )
             )
         )
     await message.answer(
@@ -3124,7 +3219,12 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
         selected_trip_id = trip.id if trip else None
         order_channel_message_id = order.channel_message_id
 
-    price_text = f"{trip.price_per_person:,}".replace(",", " ") + " сўм" if trip else "Келишилган ҳолда"
+    is_parcel = order.order_type == "parcel"
+    price_text = (
+        f"{order.parcel_price_rub} рубль ({format_weight(order.parcel_weight_kg)} кг)"
+        if is_parcel
+        else (f"{trip.price_per_person:,}".replace(",", " ") + " сўм" if trip else "Келишилган ҳолда")
+    )
     car_color_text = choice_label(trip.roof_luggage) if trip else "-"
     d_phone = driver_user.phone or ""
     if d_phone and not d_phone.startswith("+"): d_phone = "+" + d_phone
@@ -3139,12 +3239,18 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
         f"💰 Нарх: <b>{price_text}</b>\n"
         f"🧳 Том багаж: <b>{car_color_text}</b>"
     )
+    driver_order_details = (
+        f"📦 Почта оғирлиги: <b>{format_weight(order.parcel_weight_kg)} кг</b>\n"
+        f"💰 Почта нархи: <b>{order.parcel_price_rub} рубль</b>"
+        if is_parcel
+        else f"👥 Йўловчи сони: <b>{order.passengers_count}</b>"
+    )
     driver_text = (
         "✅ <b>Буюртмани қабул қилдингиз!</b>\n\n"
-        f"👤 Йўловчи: <b>{passenger.full_name}</b>\n"
+        f"👤 Мижоз: <b>{passenger.full_name}</b>\n"
         f"🛣 Йўналиш: <b>{order.from_city} → {order.to_city}</b>\n"
         f"📅 Сана/вақт: <b>{order.date} {order_time_label(order.time)}</b>\n"
-        f"👥 Йўловчи сони: <b>{order.passengers_count}</b>\n"
+        f"{driver_order_details}\n"
         f"🧳 Том багаж керак: <b>{choice_label(order.roof_luggage)}</b>"
     )
     if (passenger.language or "uz") == "ru":
@@ -3158,12 +3264,18 @@ async def order_action(callback: CallbackQuery, bot: Bot) -> None:
             f"🧳 Багажник на крыше: <b>{choice_label(trip.roof_luggage, 'ru') if trip else '-'}</b>"
         )
     if (driver_user.language or "uz") == "ru":
+        driver_order_details_ru = (
+            f"📦 Вес посылки: <b>{format_weight(order.parcel_weight_kg)} кг</b>\n"
+            f"💰 Цена посылки: <b>{order.parcel_price_rub} рублей</b>"
+            if is_parcel
+            else f"👥 Пассажиров: <b>{order.passengers_count}</b>"
+        )
         driver_text = (
             "✅ <b>Вы приняли заказ!</b>\n\n"
-            f"👤 Пассажир: <b>{passenger.full_name}</b>\n"
+            f"👤 Клиент: <b>{passenger.full_name}</b>\n"
             f"🛣 Маршрут: <b>{order.from_city} → {order.to_city}</b>\n"
             f"📅 Дата/время: <b>{order.date} {order_time_label(order.time, 'ru')}</b>\n"
-            f"👥 Пассажиров: <b>{order.passengers_count}</b>\n"
+            f"{driver_order_details_ru}\n"
             f"🧳 Нужен багажник: <b>{choice_label(order.roof_luggage, 'ru')}</b>"
         )
     passenger_accepted_message = await bot.send_message(passenger.telegram_id, passenger_text, parse_mode="HTML")

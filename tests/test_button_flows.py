@@ -109,6 +109,49 @@ def inline_callback_data(markup):
 
 
 class ButtonFlowTests(unittest.IsolatedAsyncioTestCase):
+    def test_international_price_keyboard_has_three_expected_options(self):
+        labels = keyboard_texts(max_price_keyboard("uz"))
+        self.assertIn("1 500 000 сўмгача", labels)
+        self.assertIn("1 750 000 сўмгача", labels)
+        self.assertIn("2 000 000 сўмгача", labels)
+        self.assertEqual(3, sum("сўмгача" in label for label in labels))
+
+    async def test_parcel_weight_calculates_fixed_ruble_price(self):
+        state = FakeState({"lang": "uz", "order_type": "parcel"})
+        message = SimpleNamespace(
+            text="2,5 кг",
+            from_user=SimpleNamespace(id=1),
+            answer=AsyncMock(),
+        )
+        with patch.object(main, "get_user_language", new=AsyncMock(return_value="uz")):
+            await main.passenger_parcel_weight(message, state)
+        self.assertEqual(2.5, state.data["parcel_weight_kg"])
+        self.assertEqual(500, state.data["parcel_price_rub"])
+        self.assertEqual(main.PassengerOrder.roof_luggage, state.state)
+        self.assertIn("500 рубль", message.answer.await_args.args[0])
+
+    def test_parcel_card_shows_weight_instead_of_passenger_price(self):
+        order = SimpleNamespace(
+            id=10,
+            order_type="parcel",
+            parcel_weight_kg=3.0,
+            parcel_price_rub=600,
+            passengers_count=0,
+            has_female_passenger=False,
+            from_city="Андижон",
+            to_city="Москва",
+            date="2026-07-30",
+            time=main.NEGOTIABLE_TIME,
+            price_per_person=None,
+            roof_luggage="Йўқ",
+            comment=None,
+        )
+        text = main.format_order_for_channel(order)
+        self.assertIn("3 кг", text)
+        self.assertIn("600 рубль", text)
+        self.assertNotIn("Макс нарх", text)
+        self.assertNotIn("Йўловчи сони", text)
+
     def test_all_visible_menu_buttons_have_handlers(self):
         handled = global_text_handlers()
         for language in ("uz", "ru"):
