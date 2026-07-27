@@ -103,6 +103,8 @@ class Order(Base):
     roof_luggage: Mapped[str | None] = mapped_column(String(20), nullable=True)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     order_type: Mapped[str] = mapped_column(String(20), default="passenger")  # passenger | parcel
+    parcel_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    parcel_price_rub: Mapped[int | None] = mapped_column(Integer, nullable=True)
     has_female_passenger: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(40), default="searching_driver")
     channel_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

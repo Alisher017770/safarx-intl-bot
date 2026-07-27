@@ -31,6 +31,8 @@ async def ensure_postgres_columns(conn) -> None:
         "orders": {
             "channel_message_id": "INTEGER",
             "order_type": "VARCHAR(20) DEFAULT 'passenger'",
+            "parcel_weight_kg": "DOUBLE PRECISION",
+            "parcel_price_rub": "INTEGER",
             "has_female_passenger": "BOOLEAN DEFAULT FALSE",
             "completion_requested_at": "TIMESTAMP",
             "completed_at": "TIMESTAMP",
@@ -61,6 +63,8 @@ async def ensure_sqlite_columns(conn) -> None:
             "roof_luggage": "VARCHAR(20)",
             "channel_message_id": "INTEGER",
             "order_type": "VARCHAR(20) DEFAULT 'passenger'",
+            "parcel_weight_kg": "REAL",
+            "parcel_price_rub": "INTEGER",
             "has_female_passenger": "BOOLEAN DEFAULT 0",
             "completion_requested_at": "DATETIME",
             "completed_at": "DATETIME",
